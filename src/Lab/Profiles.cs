@@ -18,6 +18,9 @@ public sealed record Profile(string Id, string Name, string Process, PadType Pad
 
     /// <summary>Подписи и переназначения по имени кнопки или жеста. Чего здесь нет, то в игре не используется.</summary>
     public Dictionary<string, Control> Controls { get; init; } = [];
+
+    /// <summary>Выученные звуки игры.</summary>
+    public List<SoundEvent> Sounds { get; init; } = [];
 }
 
 /// <summary>То, что программа помнит между запусками.</summary>
@@ -29,6 +32,8 @@ public sealed record Settings
     public List<Profile> Profiles { get; init; } = [];
     /// <summary>Выключенные плагины игр.</summary>
     public List<string> GamesOff { get; init; } = [];
+    /// <summary>Ключ из ссылки для телефона. null = доступ с телефона выключен.</summary>
+    public string? PhoneKey { get; init; }
 }
 
 /// <summary>Хранит профили, включает их вручную и сам, когда появляется процесс игры.</summary>
@@ -39,6 +44,7 @@ public sealed class ProfileManager : IDisposable
     private readonly object _lock = new();
     private readonly Engine _engine;
     private readonly string _file;
+    public string DataFolder { get; }
     private readonly Timer _timer;
     private readonly GameLibrary _games;
     private Settings _settings;
@@ -51,6 +57,7 @@ public sealed class ProfileManager : IDisposable
     {
         _engine = engine;
         folder ??= AppInfo.DataFolder;
+        DataFolder = folder;
         _file = Path.Combine(folder, "settings.json");
         _games = new GameLibrary(Path.Combine(folder, "games"));
         foreach (var error in _games.Errors) Log.Write("Плагин не загружен. " + error);
@@ -62,6 +69,9 @@ public sealed class ProfileManager : IDisposable
     public string? ActiveId => _active;
     public string? ActiveName { get { lock (_lock) return Find(_active)?.Name; } }
     public Profile[] Items { get { lock (_lock) return [.. All()]; } }
+
+    public string? PhoneKey => _settings.PhoneKey;
+    public string? SetPhoneKey(string? key) { lock (_lock) return Store(_settings with { PhoneKey = key }); }
 
     public string GamesFolder => _games.Folder;
 
@@ -200,11 +210,33 @@ public sealed class ProfileManager : IDisposable
         });
     }
 
+    /// <summary>Запоминает звук. Если такой уже есть, добавляет ему ещё один пример: так он узнаётся увереннее.</summary>
+    public string? Learn(string id, string? name, string button, Reaction reaction, string print)
+    {
+        if (Clean(name) is not { } n) return "Назови звук";
+        if (button != "" && !SoundEventRules.Buttons.Contains(button)) return "Нет такой кнопки";
+        return Replace(id, p =>
+        {
+            var next = p.Sounds.ToList();
+            int at = next.FindIndex(s => Same(s.Name, n));
+            if (at < 0) next.Add(new(n, [print], button, reaction));
+            else next[at] = next[at] with { Samples = [.. next[at].Samples.TakeLast(SoundEventRules.MaxSamples - 1), print] };
+            return p with { Sounds = next };
+        });
+    }
+
+    public string? EditSound(string id, string name, string button, Reaction reaction, float strength) =>
+        button != "" && !SoundEventRules.Buttons.Contains(button) || !float.IsFinite(strength) ? "Так настроить нельзя"
+        : Replace(id, p => p with { Sounds = p.Sounds.Select(s => s.Name == name ? s with { Button = button, Reaction = reaction, Strength = Math.Clamp(strength, 0, 1) } : s).ToList() });
+
+    public string? ForgetSound(string id, string name) => Replace(id, p => p with { Sounds = p.Sounds.Where(s => s.Name != name).ToList() });
+
     public string? SetSafe(string id, bool on) => Replace(id, p => p with { Safe = on });
 
     private void Remap()
     {
         var p = Find(_active);
+        _engine.Sound.Configure(p?.Process ?? "", p?.Sounds ?? []);
         _engine.Mapper.Configure(p?.Controls ?? [], p?.Process ?? "", p is { Safe: false });
     }
 

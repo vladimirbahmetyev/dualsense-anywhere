@@ -34,6 +34,9 @@ public sealed record GamePlugin
     /// <summary>Что кнопка делает в игре. Чего здесь нет, то в панели показано свободным.</summary>
     public Dictionary<string, string> Controls { get; init; } = [];
 
+    /// <summary>Звуки игры: только числовые отпечатки, самих записей в плагине нет.</summary>
+    public List<SoundEvent> Sounds { get; init; } = [];
+
     /// <summary>Читает и проверяет плагин. Если файл с ошибкой, бросает FormatException с понятным текстом.</summary>
     public static GamePlugin Parse(string id, string json, bool custom = false)
     {
@@ -45,7 +48,7 @@ public sealed record GamePlugin
         if (string.IsNullOrWhiteSpace(g.Name) || g.Name.Length > 60) throw new FormatException("name: нужно название до 60 символов");
         if (string.IsNullOrWhiteSpace(g.Process) || g.Process.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             throw new FormatException("process: нужно имя процесса без .exe");
-        if (g.Effects is null || g.Controls is null) throw new FormatException("effects и controls не могут быть null");
+        if (g.Effects is null || g.Controls is null || g.Sounds is null) throw new FormatException("effects, controls и sounds не могут быть null");
         foreach (var e in g.Effects)
         {
             if (e?.Id is null || Catalog.Find(e.Id) is not { } def) throw new FormatException($"effects: нет эффекта «{e?.Id}»");
@@ -57,6 +60,12 @@ public sealed record GamePlugin
         foreach (var (id2, label) in g.Controls)
             if (!Mapper.IsControl(id2)) throw new FormatException($"controls: нет кнопки «{id2}»");
             else if (string.IsNullOrWhiteSpace(label) || label.Length > 60) throw new FormatException($"controls: {id2}: нужна подпись до 60 символов");
+        foreach (var s in g.Sounds)
+            if (string.IsNullOrWhiteSpace(s?.Name) || s.Name.Length > 60) throw new FormatException("sounds: нужно название до 60 символов");
+            else if (s.Samples is not { Count: > 0 and <= SoundEventRules.MaxSamples } || !s.Samples.All(SoundMatcher.IsValid)) throw new FormatException($"sounds: {s.Name}: отпечаток не читается");
+            else if (s.Button is null || s.Button != "" && !SoundEventRules.Buttons.Contains(s.Button)) throw new FormatException($"sounds: {s.Name}: нет кнопки «{s.Button}»");
+            else if (s.Strength is < 0 or > 1) throw new FormatException($"sounds: {s.Name}: strength должно быть от 0 до 1");
+        if (g.Sounds.DistinctBy(s => s.Name.ToLowerInvariant()).Count() != g.Sounds.Count) throw new FormatException("sounds: названия повторяются");
         return g with { Id = id, Custom = custom };
     }
 
@@ -64,6 +73,7 @@ public sealed record GamePlugin
         Effects.Select(e => new EffectState(e.Id, e.Side ?? Catalog.Find(e.Id)!.DefaultSide, new(e.Values ?? []))).ToList())
     {
         Controls = Controls.ToDictionary(c => c.Key, c => new Control(c.Value)),
+        Sounds = Sounds,
     };
 }
 

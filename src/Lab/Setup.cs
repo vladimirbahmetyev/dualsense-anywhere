@@ -56,6 +56,7 @@ public static class Setup
         return Try(quiet, "Не удалось удалить", () =>
         {
             Installer.Uninstall(settings);
+            if (!quiet) Firewall.Forget();
             if (!quiet) MessageBox.Show("DualSense Lab удалён.", AppInfo.Name);
         });
     }

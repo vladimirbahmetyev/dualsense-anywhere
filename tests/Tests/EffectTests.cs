@@ -8,6 +8,11 @@ public class EffectTests
     [Fact]
     public void Ids_are_unique() => Assert.Equal(Catalog.All.Length, Catalog.All.Select(e => e.Id).Distinct().Count());
 
+    [Fact]
+    public void Sliders_without_a_unit_say_what_their_ends_mean() =>
+        Assert.All(Catalog.All.SelectMany(e => e.Params).Where(p => p.Options is null && p.Unit == "" && p.Max <= 1),
+            p => Assert.True(p.Low != "" && p.High != "", p.Label));
+
     public static TheoryData<string> All => new(Catalog.All.Select(e => e.Id));
 
     /// <summary>Каждый эффект прогоняется 3 секунды с движущимися стиками, курками и вибрацией игры.</summary>

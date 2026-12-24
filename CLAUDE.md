@@ -29,6 +29,7 @@ only in `<Version>` of `src/Lab/Lab.csproj`.
 - Everything specific to one game lives in `games/<id>.json`. Plugins are data only: no code, no key
   presses, no way to turn `Safe` off.
 - The DualSense speaker channels stay silent.
+- No audio recorded from a game in the repository, only fingerprints. Tests synthesize their sounds.
 - Do not start or restart the app while a game with anti-cheat is running.
 
 ## README

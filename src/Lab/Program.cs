@@ -53,7 +53,9 @@ internal static class Program
     {
         using var engine = new Engine();
         using var profiles = new ProfileManager(engine);
-        var web = WebPanel.Build(engine, profiles);
+        var library = new RecordingLibrary(profiles);
+        using var phone = new PhoneAccess(profiles, url => WebPanel.Build(engine, profiles, library, url, remote: true));
+        var web = WebPanel.Build(engine, profiles, library, phone: phone);
         web.StartAsync().GetAwaiter().GetResult();
         using var tray = new Tray(engine, profiles);
         var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();

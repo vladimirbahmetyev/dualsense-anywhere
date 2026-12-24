@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/panel.png" width="800" alt="The panel: game profiles, a controller diagram with free and remapped buttons, and a live view of what the controller is doing">
+  <img src="docs/panel.png" width="800" alt="The panel: a game preset, the effects that are on, effects driven by the game sound, and a live view of what the controller is doing">
 </p>
 
 ## Download
@@ -47,21 +47,33 @@ The UI is in Russian only for now.
 not touch game files or memory, but an anti-cheat may object to a virtual gamepad as well.
 
 Every profile has **Безопасный режим** (safe mode), on by default: the app only acts as a gamepad and
-never presses keyboard keys. It lowers the risk, it does not remove it.
+never presses keyboard keys. It lowers the risk, it does not remove it. Media controls still work: they are
+commands to Windows, not key presses.
 
 ## Usage
 
 The app lives in the tray. A click on the icon opens the panel in the browser
-(`http://127.0.0.1:5178`, reachable only from this PC); the right-click menu has profiles,
+(`http://127.0.0.1:5178`, reachable only from this PC unless you turn on [phone access](#phone-access)); the right-click menu has profiles,
 **Запускать вместе с Windows** (start with Windows), uninstall and exit.
+
+**Игровые пресеты** (game presets) is the main tab. Pick a game, everything below is about it:
 
 | Section | What it does |
 |---|---|
-| **Профили игр** (game profiles) | Saves the active effects, their settings and the gamepad type. A profile bound to a game turns on when the game starts and off when it exits |
-| **Поддерживаемые игры** (supported games) | Game plugins: turn each one on or off, open the folder for your own |
-| **Кнопки и жесты** (buttons and gestures) | A diagram of what each button does in the game and what is free. Remaps buttons, clicks on either half of the touchpad, swipes and a shake |
+| **Игра** (game) | Saves the active effects, their settings and the gamepad type. A profile bound to a game turns on when the game starts and off when it exits |
+| **Во время игры**, **Звук игры** (during the game, game sound) | Effects driven by the rumble and the sound of the game |
+| **Кнопки и жесты** (buttons and gestures) | A diagram of what each button does in the game and what is free. Remaps buttons, clicks on either half of the touchpad, swipes and a shake to gamepad buttons, media controls (volume, mute, play/pause, tracks) or keyboard keys |
+| **Выучить звуки** (teach sounds) | Records a fight, teaches the app a sound (a parry, a ready ultimate) and picks the response |
 | **Геймпад для игр** (gamepad for games) | What games see: Xbox 360, DualShock 4 or nothing virtual. Start the game after choosing |
-| Effects | Over 50 effects to turn on and tune: trigger modes and presets, rumble, four-point localized vibration, scenes, precise haptics, lights |
+| **Поддерживаемые игры** (supported games) | Game plugins: turn each one on or off, open the folder for your own |
+
+The other tabs:
+
+| Tab | What it does |
+|---|---|
+| **Библиотека эффектов** (effect library) | What the controller can do: trigger modes and presets, rumble, four-point localized vibration, precise haptics, scenes. Over 50 effects to turn on and tune |
+| **Свет** (lights) | The light bar and player LEDs |
+| **Телефон** (phone) | Opens the panel on a phone in the same home network |
 
 The right column shows the live state: force per trigger zone, finger position, motors, lights and
 the exact bytes sent to the controller.
@@ -81,8 +93,38 @@ keyboard keys.
 |---|
 | <img src="docs/effects.png" width="560" alt="Firmware trigger modes, each with a description and a switch"> |
 
+### Game sounds
+
+The app can listen to the game and turn what it hears into haptics. Five effects under **Звук игры** do it
+in different ways, so you can compare them:
+
+| Effect | What it reacts to |
+|---|---|
+| **Звук в точную хаптику** | All sound, through a six-band equalizer with live levels: watch which band jumps and set how strong it feels. Steady sound such as music is filtered out, turn **Глушить ровные звуки** down to feel rain. **Глушить голос** weakens speech and melody but keeps steps and hits |
+| **Звук в обычную вибрацию** | The same on the regular motors |
+| **Шаги** (steps) | Footsteps and hooves under music and speech: short knocks in the center of the stereo image, in a steady rhythm, while the left stick is held. They land in the left and right palm in turn. Once the rhythm is known, the knock comes slightly ahead, so it does not lag behind the sound |
+| **Узнавать звуки** | Only sounds you taught it |
+| **Звук и кнопки вместе** | Taught sounds, but only right after their button, for example a clang after R2 |
+
+To teach a sound, turn on the profile of a running game, press **Начать запись** (start recording) and play.
+Press the microphone button on the controller right after the event. Stop, listen to the suggestions, name
+the right one. Two or three examples of the same sound work much better than one: the app keeps what they
+have in common. Recognition adds about 0.1 s, and a sound buried under others can be missed.
+
+Only the sound of the game process is captured. It needs Windows 11 (or Windows 10 build 20348). Recordings
+stop after 10 minutes, about 115 MB, and stay in `%APPDATA%\DualSenseLab\recordings` until you delete them.
+
 Known gaps: rumble from the game does not reach the controller in DualShock 4 mode, and gyro and
 touch positions are not passed to games.
+
+### Phone access
+
+Change settings from a phone without leaving the game. It is off by default. In **Телефон** press **Включить**
+(turn on), agree to the Windows prompt and scan the QR code. The prompt adds a firewall rule for this app only,
+TCP port 5179, local network only.
+
+The phone has to be in the same network and open the secret link once. Turning access off and on creates a new
+link and disconnects every phone. The connection is plain HTTP, so use it in a network you trust.
 
 ### Precise haptics
 
@@ -104,11 +146,15 @@ DualSense ──USB──► DualSense Lab ──► virtual Xbox 360 / DualShoc
   motors.
 - The virtual gamepad uses ViGEmBus through [ViGEm.Client](https://github.com/nefarius/ViGEm.NET).
 - Games are recognized by process name only.
+- Game sound comes from Windows (process loopback capture), not from the game itself. A taught sound is a
+  64 ms spectral fingerprint, compared with the live sound every 5 ms.
 - Profiles and the log are in `%APPDATA%\DualSenseLab`.
 
 ## Privacy
 
-No telemetry, no network requests, no update checks. The panel is served from this PC to this PC.
+No telemetry, no network requests, no update checks. Game sound is analyzed on this PC and saved only while
+you record. The panel is served from this PC to this PC, and to
+your phone over the local network if you turn that on.
 
 ## Development
 

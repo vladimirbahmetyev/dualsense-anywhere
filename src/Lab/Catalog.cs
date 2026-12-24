@@ -6,7 +6,7 @@ namespace Lab;
 /// <summary>Каталог эффектов. Новый эффект = ещё одна запись в этом файле, панель подхватит её сама.</summary>
 public static class Catalog
 {
-    private const string Modes = "Режимы прошивки", Presets = "Готовые курки", Smart = "Умные курки";
+    private const string Modes = "Режимы прошивки", Presets = "Готовые курки", Smart = "Умные курки", Sound = "Звук игры";
 
     // Кирпичики
 
@@ -15,11 +15,11 @@ public static class Catalog
     /// <summary>Случайное событие, в среднем rate раз в секунду.</summary>
     private static bool Chance(Random r, float rate, float dt) => r.NextSingle() < rate * dt;
 
-    private static Param Start(int d) => new("start", "Начало", 0, 9, d, 1, "зона");
-    private static Param End(int d) => new("end", "Конец", 1, 9, d, 1, "зона");
-    private static Param Force(int d, string key = "force", string label = "Сила") => new(key, label, 0, 8, d);
+    private static Param Start(int d) => new("start", "Начало", 0, 9, d, 1, "зона", Low: "начало хода", High: "до упора");
+    private static Param End(int d) => new("end", "Конец", 1, 9, d, 1, "зона", Low: "начало хода", High: "до упора");
+    private static Param Force(int d, string key = "force", string label = "Сила") => new(key, label, 0, 8, d, 1, "из 8", Low: "нет", High: "максимум");
     private static Param Hz(int d, int max = 60, string label = "Частота") => new("hz", label, 1, max, d, 1, "Гц");
-    private static Param Power(float d = 0.6f) => new("power", "Сила", 0.05f, 1, d, 0.05f);
+    private static Param Power(float d = 0.6f) => Level("power", "Сила", d, "слабо", "сильно", 0.05f);
 
     private static void Put(Run r, string side, TriggerEffect e)
     {
@@ -61,6 +61,83 @@ public static class Catalog
     private static EffectDef Scene(string id, string group, string name, string summary, string how, Param[] ps, string[] uses, Func<Run, Action> start) =>
         new(id, Kind.Scene, group, name, summary, how, ps, start) { Uses = uses };
 
+    private static Param[] SoundParams() =>
+    [
+        .. Equalizer.Bands.Select((b, i) => Level("eq" + i, b.Name, b.Default, "нет", "сильно", hint: b.Examples) with
+            { Eq = b.From < 1000 ? $"{b.From}–{b.To} Гц" : $"{b.From / 1000}–{b.To / 1000} кГц" }),
+        Level("quiet", "Не замечать тихое", 0.15f, "слышно всё", "только громкое", hint: "Насколько громким должен быть звук, чтобы ты его почувствовал."),
+        Level("steady", "Глушить ровные звуки", 0.9f, "музыка и дождь слышны", "только всплески", hint: "Убирает музыку, гул и дождь, если они звучат непрерывно. Чтобы чувствовать дождь, опусти до нуля."),
+        Level("voice", "Глушить голос", 0.9f, "голос как есть", "голос убран", hint: "Ослабляет вибрацию, пока говорят, поют или играет мелодия. Шаги и удары остаются."),
+    ];
+
+    /// <summary>Сколько остаётся от тянущихся звуков, пока звучит голос.</summary>
+    private static float Unvoiced(Run r) => 1 - r.Sound.Signal.Voice * r["voice"] * (1 - r.Sound.Signal.Impact);
+
+    /// <summary>Бас отдельно слева и справа, без ровной части.</summary>
+    private static float Bass(Run r, float level)
+    {
+        float v = level - r.Sound.Signal.BassSlow * r["steady"] * 1.15f;
+        return v < r["quiet"] * 0.6f ? 0 : Math.Min(1, v) * r["eq0"] * Unvoiced(r);
+    }
+
+    /// <summary>Сколько полосы эквалайзера доходит до рук.</summary>
+    private static float Band(Run r, int band)
+    {
+        var s = r.Sound.Signal;
+        float level = s.Bands[band], v = level - s.Steady[band] * r["steady"] * 1.15f - 0.1f * r["steady"];
+        // Небольшой запас сверху убирает постоянную мелкую дрожь, а то, что его прошло, становится заметнее.
+        return level < r["quiet"] || v <= 0 ? 0 : Math.Min(1, v * (1 + 0.6f * r["steady"])) * r["eq" + band] * Unvoiced(r);
+    }
+
+    /// <summary>Сила щелчка: каждая полоса вносит столько, сколько её было в звуке.</summary>
+    private static float Tap(Run r, SoundSignal.Onset o)
+    {
+        if (o.Strength < r["quiet"]) return 0;
+        // Слоги тоже начинаются резко, но слабее ударов.
+        float strength = o.Strength * (1 - r.Sound.Signal.Voice * r["voice"] * (1 - SoundSignal.Sharpness(o.Strength)));
+        float gain = 0;
+        for (int b = 0; b < Equalizer.Count; b++) gain += o.Shares[b] * r["eq" + b];
+        return strength * gain;
+    }
+
+    /// <summary>Отклики на выученные звуки. Два варианта эффекта отличаются только тем, сверяются ли они с кнопками.</summary>
+    private static EffectDef Events(string id, string name, string summary, string how, float threshold, bool buttons) =>
+        new(id, Kind.Haptic, Sound, name, summary, how,
+            [Level("match", "Строгость", threshold, "чаще, но с ошибками", "только точные", 0.3f, 0.9f, 0.01f, hint: "Насколько звук должен быть похож на выученный."), Power(0.9f)],
+            r =>
+            {
+                int seen = r.Sound.Signal.LastMatch.Seq, felt = seen;
+                float since = 10;
+                SoundSignal.Match m = r.Sound.Signal.LastMatch;
+                int left = 0;
+                float next = 0, step = 0;
+                r.Voice = new GrainVoice((g, dt) =>
+                {
+                    if (r.Sound.Signal.LastMatch is var now && now.Seq != felt)
+                    {
+                        (felt, m, step, next) = (now.Seq, now, 0, 0);
+                        left = m.Reaction switch { Reaction.Double => 2, Reaction.Rise => 6, Reaction.Trigger => 0, _ => 1 };
+                    }
+                    if (left == 0 || (next -= dt) > 0) return;
+                    left--;
+                    float p = m.Strength * r["power"];
+                    switch (m.Reaction)
+                    {
+                        case Reaction.Ring: g.Tap(310, p, 40, 0); g.Tap(230, p * 0.5f, 3, 0); break;
+                        case Reaction.Rise: g.Tap(120 + 40 * step, p * (0.3f + 0.14f * step), 4, 0); next = 0.045f; break;
+                        default: g.Hit(65, p, 35, 0); g.Tap(240, p * 0.5f, 2, 0); next = 0.09f; break;
+                    }
+                    step++;
+                });
+                r.Late = () =>
+                {
+                    since += r.Dt;
+                    if (r.Sound.Signal.LastMatch is var now && now.Seq != seen) { seen = now.Seq; if (now.Reaction == Reaction.Trigger) since = 0; }
+                    if (since < 0.16f) r.F.L2 = r.F.R2 = TriggerEffect.Vibration(0, Math.Clamp((int)MathF.Round(m.Strength * r["power"] * 8), 1, 8), 40);
+                };
+                return () => (r.Sound.Threshold, r.Sound.UseButtons) = (r["match"], buttons);
+            }) { Hears = true, Uses = ["sound-events"] };
+
     private static Rgb Hue(float h, float v = 1)
     {
         float C(float o) { float k = (o + h * 6) % 6; return v * (1 - Math.Clamp(Math.Min(k, 4 - k), 0, 1)); }
@@ -79,14 +156,14 @@ public static class Catalog
             [Start(3), Force(5)], r => TriggerEffect.Feedback(r.Int("start"), r.Int("force"))),
         Fixed("weapon", Modes, "Спуск", "Упор, который продавливаешь, и курок проваливается.",
             "Режим 0x25. Сопротивление держится между началом (зоны 2-7) и концом (до 8), потом пропадает.",
-            [new("start", "Начало", 2, 7, 3, 1, "зона"), new("end", "Конец", 3, 8, 5, 1, "зона"), Force(7)],
+            [new("start", "Начало", 2, 7, 3, 1, "зона", Low: "начало хода", High: "до упора"), new("end", "Конец", 3, 8, 5, 1, "зона", Low: "начало хода", High: "до упора"), Force(7)],
             r => TriggerEffect.Weapon(r.Int("start"), r.Int("end"), r.Int("force"))),
         Fixed("vibration", Modes, "Вибрация курка", "Курок дрожит с выбранной частотой.",
             "Режим 0x26. Если начало в зоне 0, дрожит и отпущенный курок. На этом построена вибрация по четырём точкам.",
             [Start(2), Force(6), Hz(20, 200)], r => TriggerEffect.Vibration(r.Int("start"), r.Int("force"), r.Int("hz"))),
         Fixed("bow", Modes, "Тетива", "Натягивается и срывается с отдачей в палец.",
             "Режим 0x22, неофициальный. Отдельно задаются сила натяжения и сила срыва в конце хода.",
-            [Start(1), new("end", "Срыв", 1, 8, 6, 1, "зона"), Force(5, "force", "Натяжение"), Force(8, "snap", "Отдача срыва")],
+            [Start(1), new("end", "Срыв", 1, 8, 6, 1, "зона", Low: "начало хода", High: "до упора"), Force(5, "force", "Натяжение"), Force(8, "snap", "Отдача срыва")],
             r => TriggerEffect.Bow(r.Int("start"), r.Int("end"), r.Int("force"), r.Int("snap"))),
         Fixed("gallop", Modes, "Галоп", "Двойные удары, похоже на лошадь или сердце.",
             "Режим 0x23, неофициальный. За цикл два удара, их положение внутри цикла настраивается.",
@@ -94,15 +171,15 @@ public static class Catalog
             r => TriggerEffect.Galloping(r.Int("start"), r.Int("end"), r.Int("first"), r.Int("second"), r.Int("hz"))),
         Fixed("machine", Modes, "Механизм", "Вибрация, которая чередует две силы.",
             "Режим 0x27, неофициальный. Прошивка сама переключает силу А и Б с заданным периодом.",
-            [Start(1), End(9), new("a", "Сила А", 0, 7, 7), new("b", "Сила Б", 0, 7, 2), Hz(25), new("period", "Период", 1, 30, 4, 1, "×0,1 с")],
+            [Start(1), End(9), new("a", "Сила А", 0, 7, 7, 1, "из 7", Low: "нет", High: "максимум"), new("b", "Сила Б", 0, 7, 2, 1, "из 7", Low: "нет", High: "максимум"), Hz(25), new("period", "Период", 1, 30, 4, 1, "×0,1 с")],
             r => TriggerEffect.Machine(r.Int("start"), r.Int("end"), r.Int("a"), r.Int("b"), r.Int("hz"), r.Int("period"))),
         Fixed("slope", Modes, "Нарастание", "Чем глубже жмёшь, тем туже.",
             "Режим 0x21 с разной силой по зонам. Можно сделать и наоборот: в начале туго, дальше легче.",
-            [new("start", "Начало", 0, 8, 1, 1, "зона"), End(8), Force(1, "from", "Сила в начале"), Force(8, "to", "Сила в конце")],
+            [new("start", "Начало", 0, 8, 1, 1, "зона", Low: "начало хода", High: "до упора"), End(8), Force(1, "from", "Сила в начале"), Force(8, "to", "Сила в конце")],
             r => TriggerEffect.Slope(r.Int("start"), r.Int("end"), r.Int("from"), r.Int("to"))),
         Fixed("zones", Modes, "Конструктор зон", "Своя сила в каждой из 10 зон хода.",
             "Режим 0x21 напрямую. Удобно, чтобы понять, где на ходу курка находится каждая зона.",
-            [.. Enumerable.Range(0, 10).Select(i => Force(i % 3 == 2 ? 7 : 0, "z" + i, "Зона " + i))],
+            [.. Enumerable.Range(0, 10).Select(i => Force(i % 3 == 2 ? 7 : 0, "z" + i, "Зона " + i) with { Low = "", High = "" })],
             r => TriggerEffect.FeedbackZones([.. Enumerable.Range(0, 10).Select(i => r.Int("z" + i))])),
 
         // ── Готовые курки ──
@@ -157,7 +234,7 @@ public static class Catalog
             }),
         Dynamic("abs", "Тормоз с ABS", "Дожимаешь до блокировки, и педаль начинает бить.",
             "До порога работает нарастание, после порога вибрация. В игре порог заменит сигнал о блокировке колёс.",
-            [new("limit", "Порог", 0.3f, 0.95f, 0.75f, 0.05f), Hz(18, 40), Force(6, "force", "Сила ударов")],
+            [Level("limit", "Порог", 0.75f, "лёгкое нажатие", "почти до упора", 0.3f, 0.95f, hint: "На какой глубине нажатия начинает бить."), Hz(18, 40), Force(6, "force", "Сила ударов")],
             r =>
             {
                 bool locked = false;
@@ -186,7 +263,7 @@ public static class Catalog
         // ── Обычная вибрация ──
         Rumble("motors", "Моторы вручную", "Каждая сторона отдельно.",
             "Два байта в отчёте: левый мотор даёт низкий гул, правый мелкую дрожь. Именно это игра шлёт геймпаду Xbox.",
-            [new("left", "Левый", 0, 1, 0.5f, 0.05f), new("right", "Правый", 0, 1, 0, 0.05f)],
+            [Level("left", "Левый", 0.5f, "выключен", "максимум", hint: "Низкий тяжёлый гул."), Level("right", "Правый", 0, "выключен", "максимум", hint: "Мелкая быстрая дрожь.")],
             r => () => r.F.Motors(r["left"], r["right"])),
         Rumble("rain", "Дождь", "Редкие капли то слева, то справа.",
             "Каждая капля это короткий импульс на случайном моторе со случайной силой и быстрым затуханием.",
@@ -246,7 +323,7 @@ public static class Catalog
             }),
         Rumble("engine", "Двигатель", "Газ на R2: обороты растут с нажатием.",
             "Моторы пульсируют с частотой, которая зависит от нажатия R2. Пример связи «вход → вибрация».",
-            [Power(0.6f), new("idle", "Холостой ход", 0, 0.5f, 0.15f, 0.05f)],
+            [Power(0.6f), Level("idle", "Холостой ход", 0.15f, "тишина", "заметная дрожь", 0, 0.5f, hint: "Дрожь, когда газ отпущен.")],
             r =>
             {
                 float rpm = 0, phase = 0;
@@ -384,8 +461,8 @@ public static class Catalog
         // ── Игры ──
         new("game-hits", Kind.Haptic, "Во время игры", "Чёткие удары", "Вибрация игры превращается в точную хаптику: короткий толчок вместо гула.",
             "Программа ловит резкий рост вибрации от игры и добавляет удар: чем он сильнее, тем ниже и длиннее. Остальной рисунок вибрации идёт фоном. Слабые сигналы, вроде замаха, усиливаются.",
-            [new("punch", "Удар", 0, 1, 0.8f, 0.05f), new("body", "Фон", 0, 1, 0.4f, 0.05f), new("soft", "Слабые сигналы", 0, 1, 0.5f, 0.05f),
-             new("ring", "Звон на ровных сигналах", 0, 1, 0.5f, 0.05f)],
+            [Level("punch", "Удар", 0.8f, "нет", "сильный", hint: "Короткий толчок, когда вибрация игры резко растёт."), Level("body", "Фон", 0.4f, "нет", "сильный", hint: "Остальная вибрация игры, без ударов."), Level("soft", "Слабые сигналы", 0.5f, "как в игре", "усилить", hint: "Насколько усиливать лёгкую вибрацию, например замах."),
+             Level("ring", "Звон на ровных сигналах", 0.5f, "нет", "сильный", hint: "Звонкий отклик, когда игра шлёт одинаковую вибрацию на оба мотора.")],
             r =>
             {
                 var detector = new HitDetector();
@@ -403,6 +480,105 @@ public static class Catalog
                     }));
                 return () => { };
             }),
+
+        new("sound-haptics", Kind.Haptic, Sound, "Звук в точную хаптику", "Эквалайзер: выбери, какие звуки игры чувствовать и насколько сильно.",
+            "Столбик показывает, что сейчас звучит в игре: серое звучит ровно, синее выделяется. Дождись нужного звука, посмотри, где подпрыгнуло, и подними этот ползунок. Низкие полосы гудят в ладонях, высокие стучат мелкими каплями, резкий звук даёт щелчок.",
+            SoundParams(),
+            r =>
+            {
+                int seen = r.Sound.Signal.LastOnset.Seq;
+                r.Voice = new LayeredVoice(
+                    new ToneVoice(_ =>
+                    {
+                        var s = r.Sound.Signal;
+                        return (Equalizer.Bands[0].Haptic, Bass(r, s.BassLeft), Bass(r, s.BassRight));
+                    }),
+                    new ToneVoice(_ =>
+                    {
+                        float a = Band(r, 1) * 0.6f;
+                        var (left, right) = GrainVoice.Pan(r.Sound.Signal.Pan * 2);
+                        return (Equalizer.Bands[1].Haptic, a * left, a * right);
+                    }),
+                    // Высокие звуки рукой не передать, поэтому они превращаются в мелкие капли: громче звук, чаще и сильнее капли.
+                    new GrainVoice((g, dt) =>
+                    {
+                        for (int b = 2; b < Equalizer.Count; b++)
+                            if (Band(r, b) is > 0 and var v && Chance(g.Rng, 15 + 60 * v, dt))
+                                g.Tap(Equalizer.Bands[b].Haptic * N(g.Rng, 0.85f, 1.2f), v * N(g.Rng, 0.2f, 0.8f), 2, r.Sound.Signal.Pan * 2 + N(g.Rng, -0.4f, 0.4f));
+                    }),
+                    new GrainVoice((g, _) =>
+                    {
+                        var o = r.Sound.Signal.LastOnset;
+                        if (o.Seq == seen) return;
+                        seen = o.Seq;
+                        float power = Tap(r, o), pan = Math.Clamp(o.Pan * 2, -1, 1);
+                        if (power <= 0) return;
+                        if (o.Bright > 0.55f) g.Tap(200 + 180 * o.Bright, power, 3, pan);
+                        else g.Hit(75 + 90 * o.Bright, power, 18, pan);
+                    }));
+                return () => { };
+            }) { Hears = true },
+        new("sound-rumble", Kind.Rumble, Sound, "Звук в обычную вибрацию", "Тот же эквалайзер на обычных моторах: низкие звуки слева, высокие справа.",
+            "Для сравнения и на случай, если аудиоустройство DualSense выключено. Складывается с вибрацией самой игры. С точной хаптикой вместе не работает: моторы одни и те же.",
+            SoundParams(),
+            r =>
+            {
+                int seen = r.Sound.Signal.LastOnset.Seq;
+                float tap = 0;
+                return () =>
+                {
+                    var s = r.Sound.Signal;
+                    tap *= MathF.Exp(-r.Dt / 0.05f);
+                    if (s.LastOnset is var o && o.Seq != seen) { seen = o.Seq; tap = Math.Max(tap, Tap(r, o)); }
+                    float high = 0;
+                    for (int b = 2; b < Equalizer.Count; b++) high = Math.Max(high, Band(r, b) * 0.6f);
+                    r.F.Motors(Math.Max(Math.Max(Bass(r, s.BassLeft), Bass(r, s.BassRight)), Band(r, 1) * 0.7f), Math.Max(tap, high));
+                };
+            }) { Hears = true },
+        new("sound-steps", Kind.Haptic, Sound, "Шаги", "Находит шаги под музыкой и речью и отдаёт их в ладони по очереди: левая, правая.",
+            "Шаги тише музыки, поэтому эквалайзер их теряет. Этот эффект ищет не громкость, а короткий стук по центру, который повторяется в ровном ритме. Копыта тоже подходят. Можно включить вместе с эквалайзером и «Чёткими ударами».",
+            [Power(0.7f), Level("sense", "Чуткость", 0.75f, "только явные", "самые тихие", hint: "Если шаги пропадают, подними. Если стучит лишнее, опусти."),
+             Level("rhythm", "Держать ритм", 0.6f, "любой стук", "только ровные шаги", hint: "Ослабляет стуки не в ритм. Первые два шага из-за этого слабее."),
+             Level("tone", "Характер", 0.3f, "мягкий", "звонкий", hint: "Мягкий толкает в ладони, звонкий цокает."),
+             new("lead", "Опережение", 0, 80, 15, 5, "мс", Low: "по звуку", High: "заранее", Hint: "Когда ритм пойман, толчок приходит раньше на это время и не отстаёт от шага."),
+             Choice("when", "Когда", 0, "Только пока веду левый стик", "Всегда")],
+            r =>
+            {
+                int seen = r.Sound.Signal.LastStep.Seq;
+                float moving = 1, foot = 1, last = 0;
+                double started = double.NaN;
+                var ahead = new StepPredictor();
+                void Knock(GrainVoice g, float p)
+                {
+                    foot = -foot;
+                    g.Hit(60 + 110 * r["tone"], p, 28 - 16 * r["tone"], foot * 0.5f);
+                    if (r["tone"] > 0.05f) g.Tap(260, p * r["tone"], 2, foot * 0.5f);
+                }
+                r.Voice = new GrainVoice((g, dt) =>
+                {
+                    var i = r.In;
+                    moving = Sq(i.LeftX) + Sq(i.LeftY) > 0.06f ? 0 : moving + dt;
+                    bool gated = r.Int("when") == 0;
+                    if (gated && moving > 0.05f) ahead.Stop(); // герой останавливается, угадывать больше нечего
+                    else if (ahead.Due(g.Time, r["lead"] / 1000)) Knock(g, last);
+                    var s = r.Sound.Signal.LastStep;
+                    if (s.Seq == seen) return;
+                    seen = s.Seq;
+                    // После отпускания стика герой ещё успевает сделать шаг.
+                    if (gated && moving > 0.4f) return;
+                    float least = StepRules.Strictest + (StepRules.Weakest - StepRules.Strictest) * r["sense"];
+                    if (s.Excess < least) return;
+                    float p = r["power"] * (0.7f + 0.3f * Math.Min(1, (s.Excess - least) / 5)) * (1 - r["rhythm"] * (1 - s.Rhythm));
+                    last = p;
+                    if (double.IsNaN(started)) started = s.Time;
+                    if (ahead.Heard(g.Time, (float)(s.Time - started), s.Rhythm >= 1)) Knock(g, p);
+                });
+                return () => { };
+            }) { Hears = true },
+        Events("sound-events", "Узнавать звуки", "Отвечает на выученные звуки: парирование, ульта, урон.",
+            "Звуки задаются в разделе «Выучить звуки». Смотрит только на звук, поэтому похожий звук от другого события тоже сработает.", SoundEventRules.Threshold, buttons: false),
+        Events("sound-confirm", "Звук и кнопки вместе", "То же, но звук засчитывается, только если перед ним нажата его кнопка.",
+            "Например, звон после R2 значит, что поглощение удалось. Ложных срабатываний меньше, поэтому и порог для таких звуков ниже. Звуки без кнопки работают как обычно.", SoundEventRules.Threshold, buttons: true),
 
         Scene("click-pull", "Во время игры", "Щелчок и натяжение", "L2: чёткий щелчок, для навыка. R2: тянется туго, а при удержании дрожит.",
             "Щелчок L2 стоит в начале хода, поближе к моменту, когда игра засчитывает нажатие. Дрожь R2 зависит только от удержания: программа не знает, сработало ли действие в игре.",
@@ -423,7 +599,7 @@ public static class Catalog
         // ── Точная хаптика ──
         Haptic("hd-tone", "Чистый тон", "Синусоида: выбери частоту и сторону.",
             "В каналы 3-4 уходит обычный звук. Частота и громкость независимы, у обычной вибрации так нельзя.",
-            [Hz(80, 400), Power(0.5f), new("pan", "Лево / право", -1, 1, 0, 0.1f)],
+            [Hz(80, 400), Power(0.5f), Level("pan", "Лево / право", 0, "слева", "справа", -1, 1, 0.1f)],
             r => new ToneVoice(_ => { var (l, rr) = GrainVoice.Pan(r["pan"]); return (r["hz"], r["power"] * l, r["power"] * rr); })),
         Haptic("hd-sweep", "Качание частоты", "От низкого гула до писка и обратно.", "Помогает найти частоты, которые рука чувствует лучше всего.",
             [new("low", "От", 10, 200, 30, 5, "Гц"), new("high", "До", 50, 500, 300, 10, "Гц"), new("period", "Период", 1, 10, 4, 0.5f, "с"), Power(0.5f)],
@@ -434,7 +610,7 @@ public static class Catalog
             })),
         Haptic("hd-rain", "Дождь", "Отдельные капли разного размера и места.",
             "Каждая капля это затухающая волна. Мелкие капли выше по частоте и короче, крупные ниже и длиннее.",
-            [new("rate", "Капель в секунду", 1, 150, 30), new("size", "Размер капель", 0, 1, 0.35f, 0.05f), Power(0.6f)],
+            [new("rate", "Капель в секунду", 1, 150, 30), Level("size", "Размер капель", 0.35f, "мелкие", "крупные", hint: "Крупные капли бьют ниже и дольше."), Power(0.6f)],
             r => new GrainVoice((g, dt) =>
             {
                 if (!Chance(g.Rng, r["rate"], dt)) return;
@@ -443,8 +619,8 @@ public static class Catalog
             })),
         Haptic("hd-rain-touch", "Дождь по тачпаду", "Мелкие капли по центру, без толчков в ладони.",
             "Мотора под тачпадом нет. Обе рукоятки получают почти одинаковый короткий высокий щелчок, и он ощущается посередине. Низких частот нет, поэтому большого гула тоже нет.",
-            [new("rate", "Капель в секунду", 1, 150, 28), new("hz", "Звонкость", 120, 450, 260, 10, "Гц"),
-             new("cycles", "Длина капли", 1, 6, 2, 1, "волн"), new("width", "Разброс от центра", 0, 1, 0.2f, 0.05f), Power(0.45f)],
+            [new("rate", "Капель в секунду", 1, 150, 28), new("hz", "Звонкость", 120, 450, 260, 10, "Гц", Low: "глухо", High: "звонко"),
+             new("cycles", "Длина капли", 1, 6, 2, 1, "волн"), Level("width", "Разброс от центра", 0.2f, "по центру", "по сторонам", hint: "Насколько капли расходятся к рукояткам."), Power(0.45f)],
             r => new GrainVoice((g, dt) =>
             {
                 if (!Chance(g.Rng, r["rate"], dt)) return;
@@ -491,7 +667,7 @@ public static class Catalog
             }),
         Haptic("hd-texture", "Поверхность под стиком", "Веди стик: чувствуешь фактуру под этой рукой.",
             "Зёрна появляются по пройденному стиком пути, а не по времени. Левый стик отвечает за левую руку, правый за правую.",
-            [new("density", "Плотность", 2, 40, 14), new("hz", "Звонкость", 60, 400, 220, 10, "Гц"), Power(0.6f)],
+            [new("density", "Плотность", 2, 40, 14), new("hz", "Звонкость", 60, 400, 220, 10, "Гц", Low: "глухо", High: "звонко"), Power(0.6f)],
             r =>
             {
                 InputState prev = r.In;
@@ -508,7 +684,7 @@ public static class Catalog
             }),
         Haptic("hd-ball", "Шарик внутри", "Наклоняй геймпад: шарик катится и бьётся о стенки.",
             "Акселерометр даёт наклон, программа считает положение шарика и переносит вибрацию в ту же сторону.",
-            [Power(0.8f), new("bounce", "Упругость", 0, 0.9f, 0.45f, 0.05f), Choice("flip", "Направление", 0, "Обычное", "Наоборот")],
+            [Power(0.8f), Level("bounce", "Упругость", 0.45f, "без отскока", "сильный отскок", 0, 0.9f, hint: "Как сильно шарик отскакивает от стенки."), Choice("flip", "Направление", 0, "Обычное", "Наоборот")],
             r =>
             {
                 float x = 0, v = 0, path = 0;
@@ -566,7 +742,7 @@ public static class Catalog
             [new("rate", "Смен в секунду", 1, 12, 5)], "lightbar",
             r => () => r.F.Light = (int)(r.T * r["rate"]) % 2 == 0 ? new(255, 0, 0) : new(0, 0, 255)),
         Light("player", "Светодиоды игрока", "Шкала из пяти огоньков под тачпадом.", "Один байт, по биту на огонёк. Подходит для патронов или передачи.",
-            [new("count", "Горит", 0, 5, 3)], "player", r => () => r.F.PlayerLeds = (byte)((1 << r.Int("count")) - 1)),
+            [new("count", "Горит", 0, 5, 3, 1, "из 5")], "player", r => () => r.F.PlayerLeds = (byte)((1 << r.Int("count")) - 1)),
         Light("mic", "Кнопка микрофона", "Оранжевая подсветка.", "Единственный светодиод, который прошивка умеет пульсировать сама.",
             [Choice("mode", "Режим", 2, "Выключен", "Горит", "Пульсирует")], "mic", r => () => r.F.MicLed = (byte)r.Int("mode")),
     ];

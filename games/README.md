@@ -29,6 +29,10 @@ The app reads plugins at startup and lists files with errors in the panel.
 | `notes` | no | One or two sentences for the panel, in Russian |
 | `effects` | no | Effect `id`, and optionally `values` and `side` (`L2`, `R2`, `both`, for triggers). Omitted values keep their defaults |
 | `controls` | no | What a button does in the game, in Russian. Anything not listed is shown as free |
+| `sounds` | no | Sounds to recognize: `name`, `samples` (1 to 8 fingerprints in base64), optional `button`, `reaction` (`Hit`, `Ring`, `Double`, `Rise`, `Trigger`) and `strength` (0 to 1) |
+
+Teach sounds in the panel, then copy `Sounds` of the profile from `%APPDATA%\DualSenseLab\settings.json`,
+with field names in lowercase. Fingerprints are numbers, not audio: do not add recordings of a game to the repository.
 
 Effect ids and value ranges are in [Catalog.cs](../src/Lab/Catalog.cs), or at
 `http://127.0.0.1:5178/api/effects` while the app runs.

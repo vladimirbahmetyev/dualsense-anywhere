@@ -9,9 +9,11 @@
     <RootNamespace>Lab</RootNamespace>
     <Product>DualSense Lab</Product>
     <AssemblyTitle>DualSense Lab</AssemblyTitle>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Company>Vladimir Bakhmetev</Company>
     <Copyright>Copyright (c) 2026 Vladimir Bakhmetev</Copyright>
+    <!-- Веб-SDK включает серверную сборку мусора, она занимает сотни мегабайт. Для программы в трее это лишнее. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
     <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

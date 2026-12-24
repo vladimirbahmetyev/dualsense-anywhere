@@ -5,10 +5,20 @@ using DualSense;
 namespace Lab;
 
 /// <summary>Настройка эффекта. Если задан Options, это выбор из списка (значение = номер).</summary>
-public sealed record Param(string Key, string Label, float Min, float Max, float Default, float Step = 1, string Unit = "", string[]? Options = null)
+/// <param name="Low">Что значит левый край ползунка.</param>
+/// <param name="High">Что значит правый край.</param>
+/// <param name="Eq">Диапазон частот, если это полоса эквалайзера. В панели такие ползунки стоят рядом и показывают звук игры.</param>
+/// <param name="Hint">Что почувствуешь или услышишь, если название само этого не объясняет.</param>
+public sealed record Param(string Key, string Label, float Min, float Max, float Default, float Step = 1, string Unit = "", string[]? Options = null,
+    string Low = "", string High = "", string Hint = "",
+    string Eq = "")
 {
     public static Param Choice(string key, string label, int def, params string[] options) =>
         new(key, label, 0, options.Length - 1, def, 1, "", options);
+
+    /// <summary>Доля от 0 до 1, в панели показывается в процентах. Подписи краёв обязательны: само число ничего не говорит.</summary>
+    public static Param Level(string key, string label, float def, string low, string high, float min = 0, float max = 1, float step = 0.05f, string hint = "") =>
+        new(key, label, min, max, def, step, Low: low, High: high, Hint: hint);
 }
 
 public enum Kind { Trigger, Rumble, Haptic, Light, Scene }
@@ -24,6 +34,8 @@ public sealed record EffectDef(string Id, Kind Kind, string Group, string Name, 
     public string DefaultSide { get; init; } = "R2";
     /// <summary>Какие части геймпада занимает. Эффекты с общей частью вытесняют друг друга.</summary>
     public string[] Uses { get; init; } = [];
+    /// <summary>Эффекту нужен звук игры.</summary>
+    public bool Hears { get; init; }
 }
 
 /// <summary>Изменяемый кадр, который эффекты заполняют за один шаг.</summary>
@@ -54,6 +66,11 @@ public sealed class Run(EffectDef def, string side)
     public HashSet<string> Uses = [];
     public Action Step = () => { };
     public HapticVoice? Voice;
+    /// <summary>Выполняется после шагов всех эффектов: короткий отклик поверх того, что уже на курках.</summary>
+    public Action? Late;
+    /// <summary>Звук игры. Вне программы, например в тестах, тишина.</summary>
+    public SoundMonitor Sound = Silent;
+    private static readonly SoundMonitor Silent = new(connect: false);
     public volatile InputState In = new();
     /// <summary>Вибрация, которую сейчас шлёт игра, 0-1.</summary>
     public volatile float GameLeft, GameRight;
@@ -89,13 +106,19 @@ public sealed class Engine : IDisposable
     public HapticsPlayer Haptics { get; } = new();
     public VirtualPad Pad { get; } = new();
     public Mapper Mapper { get; } = new();
+    public SoundMonitor Sound { get; }
     public OutputState Output { get; private set; } = new();
 
     /// <param name="connect">false = не трогать геймпад и звук, для тестов.</param>
     public Engine(bool connect = true)
     {
         Device = new(connect);
-        Device.InputReceived += i => Pad.Submit(Device.Connected ? Mapper.Process(i) : Mapper.Release());
+        Sound = new(connect);
+        Device.InputReceived += i =>
+        {
+            Pad.Submit(Device.Connected ? Mapper.Process(i) : Mapper.Release());
+            Sound.Input(i);
+        };
         _thread = new Thread(Loop) { IsBackground = true, Name = "Effects" };
         if (connect) _thread.Start();
     }
@@ -133,13 +156,13 @@ public sealed class Engine : IDisposable
     {
         side = side is "L2" or "R2" or "both" ? side : def.DefaultSide;
 
-        var run = new Run(def, side);
+        var run = new Run(def, side) { Sound = Sound };
         run.Set(values);
         run.Uses = def.Kind switch
         {
             Kind.Trigger => side == "both" ? ["L2", "R2"] : [side],
-            Kind.Rumble => ["motors"],
-            Kind.Haptic => ["haptics"],
+            Kind.Rumble => ["motors", .. def.Uses],
+            Kind.Haptic => ["haptics", .. def.Uses],
             _ => [.. def.Uses],
         };
         run.Step = def.Start(run);
@@ -189,6 +212,7 @@ public sealed class Engine : IDisposable
                 lock (_lock) _voicesChanged = true; // если аудио падало, активные волны запустятся снова
             }
 
+            Sound.Recorder?.Rumble(Pad.RumbleLeft, Pad.RumbleRight);
             var frame = new Frame();
             bool force, any;
             HapticVoice[]? voices = null;
@@ -205,7 +229,9 @@ public sealed class Engine : IDisposable
                     r.T += dt;
                     if (r.Voice is { Done: true }) r.Finished = true;
                 }
+                foreach (var r in _runs) r.Late?.Invoke();
                 if (_runs.RemoveAll(r => r.Finished) > 0) _voicesChanged = true;
+                Sound.Wanted = _runs.Any(r => r.Def.Hears);
                 if (_voicesChanged) voices = _runs.Where(r => r.Voice != null).Select(r => r.Voice!).ToArray();
                 // Вибрация от игры. Точную хаптику она не перебивает: моторы одни и те же.
                 if ((Pad.RumbleLeft | Pad.RumbleRight) != 0 && !(Haptics.Available && _runs.Any(r => r.Uses.Contains("haptics"))))
@@ -243,6 +269,7 @@ public sealed class Engine : IDisposable
         if (_stopping) return;
         _stopping = true;
         if (_thread.IsAlive) _thread.Join(1000);
+        Sound.Dispose();
         Haptics.Dispose();
         Device.Dispose();
         Mapper.Dispose();
