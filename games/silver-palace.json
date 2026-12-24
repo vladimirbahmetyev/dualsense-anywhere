@@ -1,0 +1,29 @@
+{
+  "name": "Silver Palace",
+  "process": "SilverPalaceClient-Win64-Shipping",
+  "antiCheat": "AntiCheatExpert",
+  "pad": "Xbox360",
+  "notes": "Подписи и курки сделаны под стандартную раскладку Scheme 1.",
+  "effects": [
+    { "id": "game-hits" },
+    { "id": "click-pull", "values": { "click": 5, "pull": 5, "hum": 3, "hz": 30 } }
+  ],
+  "controls": {
+    "L2": "Осмотр / навык",
+    "R2": "Поглощение",
+    "L1": "Колесо меню",
+    "R1": "Рывок / ульта",
+    "Create": "Карта",
+    "Options": "Меню",
+    "PS": "Кнопка Xbox",
+    "Up": "Партнёр 1",
+    "Left": "Партнёр 2",
+    "Down": "Партнёр 3",
+    "Right": "Партнёр 4",
+    "Triangle": "Транспорт",
+    "Circle": "Добивание",
+    "Cross": "Прыжок / крылья",
+    "Square": "Атака / действие",
+    "R3": "Захват цели"
+  }
+}

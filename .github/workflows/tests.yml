@@ -49,7 +49,10 @@ jobs:
           }
           if (-not $page -or $page.Content -notmatch 'DualSense Lab') { throw 'панель не открылась' }
           $effects = Invoke-RestMethod http://127.0.0.1:5178/api/effects
-          $profiles = (Invoke-RestMethod http://127.0.0.1:5178/api/profiles).profiles
+          $list = Invoke-RestMethod http://127.0.0.1:5178/api/profiles
+          $profiles = $list.profiles
+          $files = (Get-ChildItem games\*.json).Count
+          if ($list.games.Count -ne $files -or $profiles.Count -ne $files -or $list.gameErrors.Count) { throw 'плагины игр не загрузились' }
           if ($effects.Count -lt 50 -or $profiles[0].pad -ne 'Xbox360') { throw 'API вернул не то' }
           $body = @{ id = $profiles[0].id } | ConvertTo-Json
           Invoke-RestMethod http://127.0.0.1:5178/api/profiles/save -Method Post -ContentType application/json -Body $body
@@ -60,7 +63,7 @@ jobs:
           if (Test-Path $exe) { throw 'exe не удалился' }
           if (-not $app.WaitForExit(5000)) { throw 'программа не закрылась' }
           if (-not (Test-Path "$env:APPDATA\DualSenseLab\settings.json")) { throw 'профили должны остаться' }
-          "OK: $($effects.Count) эффектов"
+          "OK: $($effects.Count) эффектов, $files игр"
       - name: Журнал программы
         if: always()
         shell: pwsh

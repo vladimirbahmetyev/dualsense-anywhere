@@ -24,6 +24,8 @@
     <!-- Панель лежит внутри exe. -->
     <Content Remove="wwwroot\**" />
     <EmbeddedResource Include="wwwroot\index.html" LogicalName="index.html" />
+    <!-- Плагины игр: новый файл в games попадает в exe сам. -->
+    <EmbeddedResource Include="..\..\games\*.json" LogicalName="games/%(Filename)%(Extension)" />
     <ProjectReference Include="..\DualSense\DualSense.csproj" />
   </ItemGroup>
 </Project>

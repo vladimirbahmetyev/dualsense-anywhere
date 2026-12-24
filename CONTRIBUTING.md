@@ -7,9 +7,10 @@
 | [src/DualSense/](src/DualSense/) | library without UI: trigger encoding, HID reports, USB connection, haptics audio, virtual gamepad |
 | [src/Lab/Catalog.cs](src/Lab/Catalog.cs) | all effects; a new entry appears in the panel by itself |
 | [src/Lab/Engine.cs](src/Lab/Engine.cs) | merges the active effects into one report, about 250 times a second |
+| [games/](games/), [src/Lab/Games.cs](src/Lab/Games.cs) | supported games as JSON plugins; loading and validation |
 | [src/Lab/Profiles.cs](src/Lab/Profiles.cs), [Mapper.cs](src/Lab/Mapper.cs) | game profiles; button and gesture remapping |
 | [src/Lab/WebPanel.cs](src/Lab/WebPanel.cs), [wwwroot/index.html](src/Lab/wwwroot/index.html) | local server and the panel (one file, no bundler) |
-| [src/Lab/Tray.cs](src/Lab/Tray.cs), [Installer.cs](src/Lab/Installer.cs), [Setup.cs](src/Lab/Setup.cs) | tray icon, install and uninstall |
+| [src/Lab/Tray.cs](src/Lab/Tray.cs), [TrayMenu.cs](src/Lab/TrayMenu.cs), [Installer.cs](src/Lab/Installer.cs), [Setup.cs](src/Lab/Setup.cs) | tray icon, install and uninstall |
 | [tests/Tests/](tests/Tests/) | xUnit tests, no controller needed |
 
 ## Build
@@ -38,6 +39,11 @@ check triggers, haptics and the virtual gamepad by hand.
 Close games with anti-cheat first: a source run creates a virtual gamepad.
 
 README screenshots show made-up data only. Regenerate them in the same commit as a visible UI change.
+
+## Add a game
+
+Add `games/<id>.json` ([format](games/README.md)) and a row to **Supported games** in the README.
+The file is built into the exe, and the tests validate it.
 
 ## Release
 

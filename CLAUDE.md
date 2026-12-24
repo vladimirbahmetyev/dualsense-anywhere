@@ -12,7 +12,7 @@ English only, subject and body.
 **Subject:** `<scope>: <summary>`, at most 72 characters, no trailing period.
 
 - `<scope>` is the version for a commit that bumps it (`0.2.0: ...`), otherwise the area:
-  `effects`, `engine`, `gamepad`, `mapper`, `profiles`, `panel`, `tray`, `installer`, `tests`, `ci`, `docs`.
+  `effects`, `engine`, `gamepad`, `mapper`, `profiles`, `games`, `panel`, `tray`, `installer`, `tests`, `ci`, `docs`.
 - `<summary>` is imperative and lowercase. Name the user-visible effect, not the file you touched.
 
 **Body** (skip it for trivial changes): a blank line after the subject, wrapped at 72. Lead with why,
@@ -26,6 +26,8 @@ only in `<Version>` of `src/Lab/Lab.csproj`.
 - Anything an anti-cheat may object to (keyboard input, reading game memory) must be off while the
   profile's `Safe` flag is on. Safe is the default.
 - Never read memory or files of a multiplayer game. External signals only: input, rumble, sound, screen.
+- Everything specific to one game lives in `games/<id>.json`. Plugins are data only: no code, no key
+  presses, no way to turn `Safe` off.
 - The DualSense speaker channels stay silent.
 - Do not start or restart the app while a game with anti-cheat is running.
 

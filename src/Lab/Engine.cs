@@ -85,17 +85,19 @@ public sealed class Engine : IDisposable
     private volatile bool _stopping;
     private bool _force = true, _voicesChanged;
 
-    public DualSenseDevice Device { get; } = new();
+    public DualSenseDevice Device { get; }
     public HapticsPlayer Haptics { get; } = new();
     public VirtualPad Pad { get; } = new();
     public Mapper Mapper { get; } = new();
     public OutputState Output { get; private set; } = new();
 
-    public Engine()
+    /// <param name="connect">false = не трогать геймпад и звук, для тестов.</param>
+    public Engine(bool connect = true)
     {
+        Device = new(connect);
         Device.InputReceived += i => Pad.Submit(Device.Connected ? Mapper.Process(i) : Mapper.Release());
         _thread = new Thread(Loop) { IsBackground = true, Name = "Effects" };
-        _thread.Start();
+        if (connect) _thread.Start();
     }
 
     /// <summary>Запускает эффект. Возвращает текст ошибки или null.</summary>
@@ -240,7 +242,7 @@ public sealed class Engine : IDisposable
     {
         if (_stopping) return;
         _stopping = true;
-        _thread.Join(1000);
+        if (_thread.IsAlive) _thread.Join(1000);
         Haptics.Dispose();
         Device.Dispose();
         Mapper.Dispose();

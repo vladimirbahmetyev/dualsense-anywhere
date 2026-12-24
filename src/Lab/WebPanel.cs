@@ -45,6 +45,15 @@ public static class WebPanel
         app.MapPost("/api/profiles/safe", (ProfileRequest q) => Reply(profiles.SetSafe(q.Id ?? "", q.On)));
         app.MapPost("/api/profiles/auto", (ProfileRequest q) => Reply(profiles.SetAuto(q.On)));
 
+        app.MapPost("/api/games/toggle", (ProfileRequest q) => Reply(profiles.SetGame(q.Id ?? "", q.On)));
+        app.MapPost("/api/games/reset", (ProfileRequest q) => Reply(profiles.ResetGame(q.Id ?? "")));
+        app.MapPost("/api/games/folder", (ProfileRequest _) =>
+        {
+            Directory.CreateDirectory(profiles.GamesFolder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(profiles.GamesFolder) { UseShellExecute = true });
+            return Results.Ok(new { });
+        });
+
         // Живое состояние для панели, около 30 раз в секунду.
         app.MapGet("/api/live", async (HttpContext http) =>
         {

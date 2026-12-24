@@ -68,6 +68,7 @@ public static class Installer
         {
             foreach (var f in new[] { "settings.json", "settings.json.bad", "settings.json.tmp", "log.txt" })
                 File.Delete(Path.Combine(AppInfo.DataFolder, f));
+            RemoveIfEmpty(Path.Combine(AppInfo.DataFolder, "games")); // чужие плагины не удаляем
             RemoveIfEmpty(AppInfo.DataFolder);
         }
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);

@@ -127,6 +127,13 @@ code { font: 13px/1.5 Consolas, monospace; word-break: break-word; }
       </form>
       <label class="check"><input type="checkbox" id="pauto"> Включать профиль, когда запускается его игра</label>
     </section>
+    <section id="plugins">
+      <h2>Поддерживаемые игры</h2>
+      <p class="note">Плагин это файл с готовыми настройками игры: эффекты, геймпад и подписи кнопок. Включённый плагин появляется в профилях. Свои файлы клади в папку плагинов и перезапускай программу.</p>
+      <div class="list" id="glist"></div>
+      <p class="note warn" id="gerrors" style="margin-top:12px; white-space:pre-line" hidden></p>
+      <div class="row"><button class="btn" id="gfolder">Открыть папку плагинов</button></div>
+    </section>
     <section id="controls">
       <h2>Кнопки и жесты</h2>
       <p class="note">Нажми на кнопку или жест на схеме, чтобы переназначить. Попробуй их и на геймпаде: сработавшее подсветится.</p>
@@ -188,7 +195,7 @@ const NOTES = {
 const MODES = { '05': 'свободен', '21': 'сопротивление', '22': 'тетива', '23': 'галоп', '25': 'спуск', '26': 'вибрация', '27': 'механизм' };
 const PADS = [
   ['Off', 'Выключен', 'Игры видят только сам DualSense.'],
-  ['Xbox360', 'Xbox 360', 'Подходит почти всем играм, в том числе Silver Palace. Меняй до запуска игры.'],
+  ['Xbox360', 'Xbox 360', 'Подходит почти всем играм. Меняй до запуска игры.'],
   ['DualShock4', 'DualShock 4', 'Для игр с поддержкой геймпада PS4: в них будут значки PlayStation. Вибрация от игры, гироскоп и касания тачпада пока не передаются. Меняй до запуска игры.'],
 ];
 const fx = new Map();
@@ -306,7 +313,7 @@ function zoneForces(hex) {
   return out.map((_, i) => i >= lo && i <= hi ? force : 0);
 }
 
-let profiles = [], profileRev = null, profileState = '';
+let profiles = [], plugins = [], profileRev = null, profileState = '';
 const openProfiles = new Set();
 
 async function renderProfiles(p) {
@@ -316,15 +323,31 @@ async function renderProfiles(p) {
   if (p.rev !== profileRev) {
     try {
       const r = await (await fetch('/api/profiles')).json();
-      profiles = r.profiles; profileRev = p.rev; $('pauto').checked = r.auto;
+      profiles = r.profiles; plugins = r.games; profileRev = p.rev; $('pauto').checked = r.auto;
+      $('gerrors').hidden = !r.gameErrors.length;
+      $('gerrors').textContent = 'Не загрузились:\n' + r.gameErrors.join('\n');
     } catch { profileState = ''; return; }
+    $('glist').replaceChildren(...plugins.map(buildGame));
     $('plist').replaceChildren(...(profiles.length ? profiles.map(buildProfile) : [el('div', 'top small', 'Профилей пока нет.')]));
   }
   for (const row of $('plist').children) row.update?.(p);
   refreshControls(p.active);
 }
 
+function buildGame(g) {
+  const root = el('div', 'fx'), top = el('div', 'top'), text = el('div', 'name'), toggle = el('button', 'btn toggle', g.on ? 'Выключить' : 'Включить');
+  text.style.cursor = 'default';
+  const about = [g.custom ? 'Свой плагин' : '', g.antiCheat ? 'Античит: ' + g.antiCheat : '', g.changed ? 'Настройки изменены' : ''].filter(Boolean).join('. ');
+  text.append(el('b', '', g.name), el('span', '', [about && about + '.', g.notes].filter(Boolean).join(' ')));
+  toggle.classList.toggle('on', g.on);
+  toggle.setAttribute('aria-label', toggle.textContent + ' плагин ' + g.name);
+  toggle.onclick = () => post('games/toggle', { id: g.id, on: !g.on });
+  top.append(text, toggle); root.append(top);
+  return root;
+}
+
 function buildProfile(p) {
+  const game = plugins.find(g => g.id === p.id);
   const root = el('div', 'fx'), top = el('div', 'top'), name = el('button', 'name'), body = el('div', 'body'), sub = el('span');
   name.append(el('b', '', p.name), sub);
   const show = v => { body.hidden = !v; name.setAttribute('aria-expanded', String(v)); v ? openProfiles.add(p.id) : openProfiles.delete(p.id); };
@@ -352,15 +375,16 @@ function buildProfile(p) {
   pick.onpointerenter = pick.onfocus = () => { if (!pick.loaded) { pick.loaded = true; load(); } };
   pick.onchange = () => { if (pick.value) exe.value = pick.value; };
   const buttons = el('div', 'row'), apply = el('button', 'btn', 'Сохранить название и игру');
-  const rewrite = el('button', 'btn', 'Записать включённые эффекты'), del = el('button', 'btn', 'Удалить профиль');
+  const rewrite = el('button', 'btn', 'Записать включённые эффекты'), delText = game ? 'Вернуть настройки плагина' : 'Удалить профиль', del = el('button', 'btn', delText);
   apply.onclick = () => post('profiles/edit', { id: p.id, name: title.value, process: exe.value });
   rewrite.onclick = () => post('profiles/save', { id: p.id });
   let sure;
   del.onclick = () => {
-    if (sure) return post('profiles/delete', { id: p.id });
-    del.textContent = 'Точно удалить?';
-    sure = setTimeout(() => { sure = 0; del.textContent = 'Удалить профиль'; }, 4000);
+    if (sure) return post(game ? 'games/reset' : 'profiles/delete', { id: p.id });
+    del.textContent = game ? 'Точно сбросить?' : 'Точно удалить?';
+    sure = setTimeout(() => { sure = 0; del.textContent = delText; }, 4000);
   };
+  del.hidden = !!game && !game.changed;
   buttons.append(apply, rewrite, del);
   const safe = el('input'), safeRow = el('label', 'check'), risk = el('p', 'note' + (p.safe ? '' : ' warn'));
   safe.type = 'checkbox'; safe.checked = p.safe;
@@ -370,6 +394,7 @@ function buildProfile(p) {
   risk.textContent = p.safe
     ? 'Программа только изображает геймпад и не нажимает клавиши. В сетевых играх с античитом за сторонние программы можно получить бан, поэтому держи режим включённым. Он снижает риск, но не убирает его: античиту может не понравиться и виртуальный геймпад.'
     : 'Выключен: программа может нажимать клавиши. В сетевых играх с античитом за это можно получить бан. Выключай только для одиночных игр.';
+  if (game?.antiCheat) risk.textContent = `В этой игре есть античит ${game.antiCheat}. ` + risk.textContent;
   body.append(safeRow, risk);
   body.append(field('Название', title), field('Процесс игры', exe, pick), buttons);
   root.append(top, body);
@@ -486,7 +511,7 @@ function editControl() {
   target.add(new Option('Не переназначать', ''));
   for (const [title, list] of [['Кнопки геймпада', targets.pad], ['Клавиатура', targets.keys]]) {
     const g = el('optgroup'); g.label = title;
-    if (list === targets.keys && p.safe) { g.label = 'Клавиатура: мешает безопасный режим'; g.disabled = true; }
+    if (list === targets.keys && p.safe) { g.label = 'Клавиатура (в безопасном режиме недоступна)'; g.disabled = true; }
     for (const t of list) if (t !== 'Pad.' + id) g.append(new Option(t.startsWith('Key.') ? t.slice(4) : targetName(t), t));
     target.append(g);
   }
@@ -496,7 +521,10 @@ function editControl() {
   l1.append(label); l2.append(target);
   wrap.append(el('b', '', NAMES[id]), l1);
   if (id === 'L2' || id === 'R2') wrap.append(el('p', 'small', 'Курок можно только подписать: его ход нужен эффектам.'));
-  else wrap.append(l2);
+  else {
+    wrap.append(l2);
+    if (p.safe && !c.target.startsWith('Key.')) wrap.append(el('p', 'small', 'На кнопки геймпада можно переназначать всегда. Клавиши клавиатуры закрыты безопасным режимом: за них античит может забанить.'));
+  }
   if (c.target.startsWith('Key.')) wrap.append(el('p', 'note warn', p.safe ? 'Не работает: в профиле включён безопасный режим.' : 'Клавишу нажимает программа. В сетевых играх с античитом за это можно получить бан.'));
   box.replaceChildren(wrap);
 }
@@ -575,8 +603,10 @@ function render(s, l2, r2) {
   buildMap();
   $('cprofile').onchange = e => { chosen = e.target.value; drawControls(); editControl(); };
   $('pnew').onsubmit = e => { e.preventDefault(); post('profiles/create', { name: $('pname').value }); $('pname').value = ''; };
+  $('gfolder').onclick = () => post('games/folder', {});
   $('pauto').onchange = e => post('profiles/auto', { on: e.target.checked });
   const prof = el('a', '', 'Профили игр'); prof.href = '#profiles'; $('nav').append(prof);
+  const plug = el('a', '', 'Поддерживаемые игры'); plug.href = '#plugins'; $('nav').append(plug);
   const ctl = el('a', '', 'Кнопки и жесты'); ctl.href = '#controls'; $('nav').append(ctl);
   const games = el('a', '', 'Геймпад для игр'); games.href = '#games'; $('nav').append(games);
   for (const [name, list] of groups) {

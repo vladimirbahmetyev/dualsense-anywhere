@@ -8,17 +8,6 @@ public class EffectTests
     [Fact]
     public void Ids_are_unique() => Assert.Equal(Catalog.All.Length, Catalog.All.Select(e => e.Id).Distinct().Count());
 
-    [Fact]
-    public void Built_in_profiles_use_known_effects_and_controls()
-    {
-        foreach (var p in new Settings().Profiles)
-        {
-            Assert.True(p.Safe);
-            Assert.All(p.Effects, e => Assert.NotNull(Catalog.Find(e.Id)));
-            Assert.All(p.Controls.Keys, c => Assert.True(Mapper.IsControl(c)));
-        }
-    }
-
     public static TheoryData<string> All => new(Catalog.All.Select(e => e.Id));
 
     /// <summary>Каждый эффект прогоняется 3 секунды с движущимися стиками, курками и вибрацией игры.</summary>

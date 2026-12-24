@@ -22,10 +22,11 @@ public sealed class DualSenseDevice : IDisposable
     /// <summary>Растёт при каждом подключении: повод заново отправить состояние.</summary>
     public int Session { get; private set; }
 
-    public DualSenseDevice()
+    /// <param name="connect">false = не искать геймпад, для тестов.</param>
+    public DualSenseDevice(bool connect = true)
     {
         _reader = new Thread(ReadLoop) { IsBackground = true, Name = "DualSense input" };
-        _reader.Start();
+        if (connect) _reader.Start();
     }
 
     private void ReadLoop()
@@ -109,6 +110,6 @@ public sealed class DualSenseDevice : IDisposable
     public void Dispose()
     {
         _stopping = true;
-        _reader.Join(1500);
+        if (_reader.IsAlive) _reader.Join(1500);
     }
 }

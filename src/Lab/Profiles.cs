@@ -25,22 +25,10 @@ public sealed record Settings
 {
     public PadType Pad { get; init; } = PadType.Xbox360;
     public bool AutoSwitch { get; init; } = true;
-    public List<Profile> Profiles { get; init; } =
-    [
-        new("silver-palace", "Silver Palace", "SilverPalaceClient-Win64-Shipping", PadType.Xbox360,
-            [new("game-hits", "R2", []), new("silver-triggers", "R2", [])])
-        {
-            // Стандартная раскладка игры, Scheme 1.
-            Controls = new()
-            {
-                ["L2"] = new("Осмотр / навык"), ["R2"] = new("Поглощение"), ["L1"] = new("Колесо меню"), ["R1"] = new("Рывок / ульта"),
-                ["Create"] = new("Карта"), ["Options"] = new("Меню"), ["PS"] = new("Кнопка Xbox"),
-                ["Up"] = new("Партнёр 1"), ["Left"] = new("Партнёр 2"), ["Down"] = new("Партнёр 3"), ["Right"] = new("Партнёр 4"),
-                ["Triangle"] = new("Транспорт"), ["Circle"] = new("Добивание"), ["Cross"] = new("Прыжок / крылья"),
-                ["Square"] = new("Атака / действие"), ["R3"] = new("Захват цели"),
-            },
-        },
-    ];
+    /// <summary>Свои профили и изменённые копии плагинов (у копии тот же Id). Нетронутые плагины сюда не попадают.</summary>
+    public List<Profile> Profiles { get; init; } = [];
+    /// <summary>Выключенные плагины игр.</summary>
+    public List<string> GamesOff { get; init; } = [];
 }
 
 /// <summary>Хранит профили, включает их вручную и сам, когда появляется процесс игры.</summary>
@@ -52,6 +40,7 @@ public sealed class ProfileManager : IDisposable
     private readonly Engine _engine;
     private readonly string _file;
     private readonly Timer _timer;
+    private readonly GameLibrary _games;
     private Settings _settings;
     private string? _active, _game;
 
@@ -63,6 +52,8 @@ public sealed class ProfileManager : IDisposable
         _engine = engine;
         folder ??= AppInfo.DataFolder;
         _file = Path.Combine(folder, "settings.json");
+        _games = new GameLibrary(Path.Combine(folder, "games"));
+        foreach (var error in _games.Errors) Log.Write("Плагин не загружен. " + error);
         _settings = Load();
         _engine.Pad.Select(_settings.Pad);
         _timer = new Timer(_ => Watch(), null, 1000, 2000);
@@ -70,9 +61,71 @@ public sealed class ProfileManager : IDisposable
 
     public string? ActiveId => _active;
     public string? ActiveName { get { lock (_lock) return Find(_active)?.Name; } }
-    public Profile[] Items { get { lock (_lock) return [.. _settings.Profiles]; } }
+    public Profile[] Items { get { lock (_lock) return [.. All()]; } }
 
-    public object List() { lock (_lock) return new { auto = _settings.AutoSwitch, profiles = _settings.Profiles }; }
+    public string GamesFolder => _games.Folder;
+
+    public object List()
+    {
+        lock (_lock) return new
+        {
+            auto = _settings.AutoSwitch,
+            profiles = All().ToArray(),
+            games = _games.Items.Select(g => new
+            {
+                g.Id, g.Name, g.Process, g.AntiCheat, g.Notes, g.Custom,
+                on = !_settings.GamesOff.Contains(g.Id), changed = _settings.Profiles.Exists(p => p.Id == g.Id),
+            }).ToArray(),
+            gameErrors = _games.Errors,
+        };
+    }
+
+    /// <summary>Сначала включённые плагины (с правками пользователя, если они есть), потом свои профили.</summary>
+    private IEnumerable<Profile> All() =>
+        _games.Items.Where(g => !_settings.GamesOff.Contains(g.Id)).Select(g => _settings.Profiles.Find(p => p.Id == g.Id) ?? g.ToProfile())
+            .Concat(_settings.Profiles.Where(p => !IsGame(p.Id)));
+
+    private bool IsGame(string id) => _games.Items.Exists(g => g.Id == id);
+
+    /// <summary>Выключенный плагин не виден в профилях и не включается с игрой. Правки в нём сохраняются.</summary>
+    public string? SetGame(string id, bool on)
+    {
+        lock (_lock)
+        {
+            if (!IsGame(id)) return "Нет такого плагина";
+            if (on && _games.Items.Find(g => g.Id == id) is { } game)
+            {
+                var process = (_settings.Profiles.Find(p => p.Id == id) ?? game.ToProfile()).Process;
+                if (Taken(id, process) is { } error) return error;
+            }
+            var off = _settings.GamesOff.Where(x => x != id).ToList();
+            if (!on) off.Add(id);
+            return Forget(id, _settings with { GamesOff = off }, still: on);
+        }
+    }
+
+    /// <summary>Выбрасывает правки пользователя и возвращает настройки плагина.</summary>
+    public string? ResetGame(string id)
+    {
+        lock (_lock)
+        {
+            if (_games.Items.Find(g => g.Id == id) is not { } game) return "Нет такого плагина";
+            if (Taken(id, game.Process) is { } taken) return taken;
+            var error = Store(_settings with { Profiles = _settings.Profiles.Where(p => p.Id != id).ToList() });
+            return error ?? (_active == id ? Activate(id) : null);
+        }
+    }
+
+    private string? Taken(string id, string process) =>
+        process != "" && All().FirstOrDefault(p => p.Id != id && Same(p.Process, process)) is { } p ? $"Эта игра уже привязана к профилю «{p.Name}»" : null;
+
+    /// <summary>Сохраняет настройки, а если включённый профиль из них пропал, отпускает его. Эффекты остаются, их можно сохранить в другой профиль.</summary>
+    private string? Forget(string id, Settings next, bool still = false)
+    {
+        var error = Store(next);
+        if (error is null && !still && _active == id) { _active = null; Remap(); }
+        return error;
+    }
 
     public object State()
     {
@@ -120,8 +173,7 @@ public sealed class ProfileManager : IDisposable
         if (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exe = exe[..^4];
         lock (_lock)
         {
-            var taken = exe == "" ? null : _settings.Profiles.Find(p => p.Id != id && Same(p.Process, exe));
-            return taken != null ? $"Эта игра уже привязана к профилю «{taken.Name}»" : Replace(id, p => p with { Name = n, Process = exe });
+            return Taken(id, exe) ?? Replace(id, p => p with { Name = n, Process = exe });
         }
     }
 
@@ -129,9 +181,8 @@ public sealed class ProfileManager : IDisposable
     {
         lock (_lock)
         {
-            var error = Store(_settings with { Profiles = _settings.Profiles.Where(p => p.Id != id).ToList() });
-            if (error is null && _active == id) { _active = null; Remap(); } // эффекты остаются, их можно сохранить в другой профиль
-            return error;
+            if (IsGame(id)) return "Это плагин игры: его можно выключить в разделе «Поддерживаемые игры»";
+            return Forget(id, _settings with { Profiles = _settings.Profiles.Where(p => p.Id != id).ToList() });
         }
     }
 
@@ -186,7 +237,7 @@ public sealed class ProfileManager : IDisposable
         try
         {
             if (!_settings.AutoSwitch) { _game = null; return; }
-            var running = _settings.Profiles.Find(p => p.Process != "" && IsRunning(p.Process));
+            var running = All().FirstOrDefault(p => p.Process != "" && IsRunning(p.Process));
             if (running?.Id == _game) return;
             var closed = _game;
             _game = running?.Id;
@@ -217,7 +268,7 @@ public sealed class ProfileManager : IDisposable
             && n.Values.All(v => Math.Abs(v.Value - e.Values.GetValueOrDefault(v.Key, Catalog.Find(e.Id)!.Params.First(x => x.Key == v.Key).Default)) < 0.001f));
     }
 
-    private Profile? Find(string? id) => _settings.Profiles.Find(p => p.Id == id);
+    private Profile? Find(string? id) => All().FirstOrDefault(p => p.Id == id);
     private static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
     private static string? Clean(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim()[..Math.Min(name.Trim().Length, 60)];
 
@@ -225,8 +276,11 @@ public sealed class ProfileManager : IDisposable
     {
         lock (_lock)
         {
-            if (Find(id) is null) return "Нет такого профиля";
-            var error = Store(_settings with { Profiles = _settings.Profiles.Select(p => p.Id == id ? change(p) : p).ToList() });
+            if (Find(id) is not { } old) return "Нет такого профиля";
+            var next = _settings.Profiles.ToList();
+            int at = next.FindIndex(p => p.Id == id);
+            if (at >= 0) next[at] = change(old); else next.Add(change(old)); // первая правка плагина: заводим его копию
+            var error = Store(_settings with { Profiles = next });
             if (error is null && id == _active) Remap();
             return error;
         }
