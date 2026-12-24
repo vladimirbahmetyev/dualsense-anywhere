@@ -1,0 +1,53 @@
+# Contributing
+
+## Layout
+
+| Path | What |
+|---|---|
+| [src/DualSense/](src/DualSense/) | library without UI: trigger encoding, HID reports, USB connection, haptics audio, virtual gamepad |
+| [src/Lab/Catalog.cs](src/Lab/Catalog.cs) | all effects; a new entry appears in the panel by itself |
+| [src/Lab/Engine.cs](src/Lab/Engine.cs) | merges the active effects into one report, about 250 times a second |
+| [src/Lab/Profiles.cs](src/Lab/Profiles.cs), [Mapper.cs](src/Lab/Mapper.cs) | game profiles; button and gesture remapping |
+| [src/Lab/WebPanel.cs](src/Lab/WebPanel.cs), [wwwroot/index.html](src/Lab/wwwroot/index.html) | local server and the panel (one file, no bundler) |
+| [src/Lab/Tray.cs](src/Lab/Tray.cs), [Installer.cs](src/Lab/Installer.cs), [Setup.cs](src/Lab/Setup.cs) | tray icon, install and uninstall |
+| [tests/Tests/](tests/Tests/) | xUnit tests, no controller needed |
+
+## Build
+
+```powershell
+winget install Microsoft.DotNet.SDK.8
+.\run.cmd      # run from source, no install prompt
+.\build.cmd    # self-contained dist\DualSenseLab.exe
+```
+
+Options of the exe: `--tray` (do not open the panel), `--portable` (do not offer to install),
+`--install`, `--uninstall`, `--quiet` (no dialogs, with the previous two), `--quit` (close the running copy).
+
+The icon is generated: `powershell -File tools\make-icon.ps1`.
+
+## Test
+
+```powershell
+dotnet test tests\Tests
+```
+
+CI ([tests.yml](.github/workflows/tests.yml)) builds with warnings as errors, runs the tests, then
+installs the built exe, starts it, opens the panel and uninstalls it. The runner has no controller:
+check triggers, haptics and the virtual gamepad by hand.
+
+Close games with anti-cheat first: a source run creates a virtual gamepad.
+
+README screenshots show made-up data only. Regenerate them in the same commit as a visible UI change.
+
+## Release
+
+Bump `<Version>` in [src/Lab/Lab.csproj](src/Lab/Lab.csproj) and push to `main`.
+[release.yml](.github/workflows/release.yml) runs the tests, builds the exe and publishes release `vX.Y.Z`
+with `DualSenseLab.exe`. It skips versions that already have a release. Re-run via
+Actions → Release → Run workflow (**force** deletes the release of the current version and rebuilds it).
+
+There is no self-update: running a newer exe offers to update the installed copy.
+
+## Commits
+
+See [CLAUDE.md](CLAUDE.md#commits).

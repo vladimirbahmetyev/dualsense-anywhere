@@ -1,0 +1,249 @@
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using DualSense;
+
+namespace Lab;
+
+/// <summary>Настройка эффекта. Если задан Options, это выбор из списка (значение = номер).</summary>
+public sealed record Param(string Key, string Label, float Min, float Max, float Default, float Step = 1, string Unit = "", string[]? Options = null)
+{
+    public static Param Choice(string key, string label, int def, params string[] options) =>
+        new(key, label, 0, options.Length - 1, def, 1, "", options);
+}
+
+public enum Kind { Trigger, Rumble, Haptic, Light, Scene }
+
+/// <summary>
+/// Эффект из каталога. Start вызывается при запуске и возвращает функцию шага (около 250 раз в секунду).
+/// Шаг пишет в run.F то, что должно быть на геймпаде прямо сейчас.
+/// </summary>
+public sealed record EffectDef(string Id, Kind Kind, string Group, string Name, string Summary, string How,
+    Param[] Params, Func<Run, Action> Start)
+{
+    /// <summary>Для Trigger: на каком курке эффект включается по умолчанию.</summary>
+    public string DefaultSide { get; init; } = "R2";
+    /// <summary>Какие части геймпада занимает. Эффекты с общей частью вытесняют друг друга.</summary>
+    public string[] Uses { get; init; } = [];
+}
+
+/// <summary>Изменяемый кадр, который эффекты заполняют за один шаг.</summary>
+public sealed class Frame
+{
+    public TriggerEffect L2 = TriggerEffect.Off, R2 = TriggerEffect.Off;
+    public float MotorLeft, MotorRight;
+    public bool Rumble;
+    public Rgb Light = OutputState.DefaultLight;
+    public byte PlayerLeds, MicLed;
+
+    public void Motors(float left, float right) { Rumble = true; MotorLeft = left; MotorRight = right; }
+
+    public OutputState ToState() => new()
+    {
+        L2 = L2, R2 = R2, RumbleMode = Rumble, MotorLeft = Byte(MotorLeft), MotorRight = Byte(MotorRight),
+        Light = Light, PlayerLeds = PlayerLeds, MicLed = MicLed,
+    };
+    private static byte Byte(float v) => (byte)(Math.Clamp(v, 0, 1) * 255);
+}
+
+/// <summary>Один запущенный эффект.</summary>
+public sealed class Run(EffectDef def, string side)
+{
+    public EffectDef Def => def;
+    public string Side => side;
+    public ConcurrentDictionary<string, float> Values { get; } = new(def.Params.ToDictionary(p => p.Key, p => p.Default));
+    public HashSet<string> Uses = [];
+    public Action Step = () => { };
+    public HapticVoice? Voice;
+    public volatile InputState In = new();
+    /// <summary>Вибрация, которую сейчас шлёт игра, 0-1.</summary>
+    public volatile float GameLeft, GameRight;
+    public Frame F = new();
+    /// <summary>Секунды с запуска и с прошлого шага.</summary>
+    public float T, Dt;
+    public bool Finished;
+
+    public float this[string key] => Values[key];
+    public int Int(string key) => (int)MathF.Round(Values[key]);
+
+    public void Set(IReadOnlyDictionary<string, float>? values)
+    {
+        if (values is null) return;
+        foreach (var p in def.Params)
+            if (values.TryGetValue(p.Key, out var v) && float.IsFinite(v)) Values[p.Key] = Math.Clamp(v, p.Min, p.Max);
+    }
+}
+
+/// <summary>Собирает кадр из включённых эффектов и отправляет его геймпаду, если он изменился.</summary>
+public sealed class Engine : IDisposable
+{
+    [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
+
+    private readonly object _lock = new();
+    private readonly List<Run> _runs = [];
+    private readonly Thread _thread;
+    private volatile bool _stopping;
+    private bool _force = true, _voicesChanged;
+
+    public DualSenseDevice Device { get; } = new();
+    public HapticsPlayer Haptics { get; } = new();
+    public VirtualPad Pad { get; } = new();
+    public Mapper Mapper { get; } = new();
+    public OutputState Output { get; private set; } = new();
+
+    public Engine()
+    {
+        Device.InputReceived += i => Pad.Submit(Device.Connected ? Mapper.Process(i) : Mapper.Release());
+        _thread = new Thread(Loop) { IsBackground = true, Name = "Effects" };
+        _thread.Start();
+    }
+
+    /// <summary>Запускает эффект. Возвращает текст ошибки или null.</summary>
+    public string? Start(string id, string? side, IReadOnlyDictionary<string, float>? values)
+    {
+        if (Catalog.Find(id) is not { } def) return "Нет такого эффекта: " + id;
+        if (def.Kind == Kind.Haptic && !Haptics.Available) return Haptics.Status;
+        lock (_lock) Add(def, side, values);
+        return null;
+    }
+
+    /// <summary>
+    /// Заменяет всё включённое набором из профиля. Точная хаптика включается, даже если её устройства
+    /// сейчас нет: она заработает, как только оно появится.
+    /// </summary>
+    public void Apply(IEnumerable<EffectState> effects)
+    {
+        lock (_lock)
+        {
+            _runs.Clear();
+            _force = _voicesChanged = true;
+            foreach (var e in effects)
+                if (Catalog.Find(e.Id) is { } def) Add(def, e.Side, e.Values);
+        }
+    }
+
+    public List<EffectState> Snapshot()
+    {
+        lock (_lock) return _runs.Select(r => new EffectState(r.Def.Id, r.Side, new(r.Values))).ToList();
+    }
+
+    private void Add(EffectDef def, string? side, IReadOnlyDictionary<string, float>? values)
+    {
+        side = side is "L2" or "R2" or "both" ? side : def.DefaultSide;
+
+        var run = new Run(def, side);
+        run.Set(values);
+        run.Uses = def.Kind switch
+        {
+            Kind.Trigger => side == "both" ? ["L2", "R2"] : [side],
+            Kind.Rumble => ["motors"],
+            Kind.Haptic => ["haptics"],
+            _ => [.. def.Uses],
+        };
+        run.Step = def.Start(run);
+        _runs.RemoveAll(r => r.Def.Id == def.Id || Conflict(r, run));
+        _runs.Add(run);
+        _force = _voicesChanged = true;
+    }
+
+    /// <summary>Точную хаптику можно накладывать, но с обычной вибрацией она несовместима: моторы одни и те же.</summary>
+    private static bool Conflict(Run a, Run b) =>
+        a.Uses.Any(u => u != "haptics" && b.Uses.Contains(u))
+        || a.Uses.Contains("haptics") && b.Uses.Contains("motors")
+        || a.Uses.Contains("motors") && b.Uses.Contains("haptics");
+
+    public void Update(string id, IReadOnlyDictionary<string, float> values)
+    {
+        lock (_lock) _runs.Find(r => r.Def.Id == id)?.Set(values);
+    }
+
+    /// <summary>Останавливает эффект, а без id останавливает все.</summary>
+    public void Stop(string? id = null)
+    {
+        lock (_lock)
+        {
+            _runs.RemoveAll(r => id is null || r.Def.Id == id);
+            _force = _voicesChanged = true;
+        }
+    }
+
+    private void Loop()
+    {
+        timeBeginPeriod(1);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double last = 0, lastSend = 0, lastAudioCheck = -10;
+        int session = -1;
+        while (!_stopping)
+        {
+            Thread.Sleep(4);
+            double now = clock.Elapsed.TotalSeconds;
+            float dt = (float)Math.Min(now - last, 0.1);
+            last = now;
+
+            if (now - lastAudioCheck > 2)
+            {
+                Haptics.Refresh();
+                lastAudioCheck = now;
+                lock (_lock) _voicesChanged = true; // если аудио падало, активные волны запустятся снова
+            }
+
+            var frame = new Frame();
+            bool force, any;
+            HapticVoice[]? voices = null;
+            lock (_lock)
+            {
+                foreach (var r in _runs)
+                {
+                    r.In = Device.Input;
+                    r.GameLeft = Pad.RumbleLeft / 255f;
+                    r.GameRight = Pad.RumbleRight / 255f;
+                    r.F = frame;
+                    r.Dt = dt;
+                    r.Step();
+                    r.T += dt;
+                    if (r.Voice is { Done: true }) r.Finished = true;
+                }
+                if (_runs.RemoveAll(r => r.Finished) > 0) _voicesChanged = true;
+                if (_voicesChanged) voices = _runs.Where(r => r.Voice != null).Select(r => r.Voice!).ToArray();
+                // Вибрация от игры. Точную хаптику она не перебивает: моторы одни и те же.
+                if ((Pad.RumbleLeft | Pad.RumbleRight) != 0 && !(Haptics.Available && _runs.Any(r => r.Uses.Contains("haptics"))))
+                    frame.Motors(Math.Max(frame.MotorLeft, Pad.RumbleLeft / 255f), Math.Max(frame.MotorRight, Pad.RumbleRight / 255f));
+                force = _force;
+                any = _runs.Count > 0;
+                _force = _voicesChanged = false;
+            }
+            if (voices != null) Haptics.SetVoices(voices);
+
+            var state = frame.ToState();
+            // Моторы сначала останавливаем в режиме вибрации, а следующим отчётом отдаём их аудио.
+            bool releasing = Output.RumbleMode && !state.RumbleMode;
+            if (releasing) state = state with { RumbleMode = true, MotorLeft = 0, MotorRight = 0 };
+            if (releasing && Output is { MotorLeft: 0, MotorRight: 0 }) state = state with { RumbleMode = false };
+
+            // Раз в секунду повторяем состояние: Steam и другие программы могли его перезаписать.
+            bool changed = state != Output || force || session != Device.Session || any && now - lastSend > 1;
+            Output = state;
+            if (changed && Device.Connected)
+            {
+                session = Device.Session;
+                Device.Send(state);
+                lastSend = now;
+            }
+        }
+        Haptics.SetVoices([]);
+        Device.Send(new OutputState { RumbleMode = true });
+        Device.Send(new OutputState());
+        timeEndPeriod(1);
+    }
+
+    public void Dispose()
+    {
+        if (_stopping) return;
+        _stopping = true;
+        _thread.Join(1000);
+        Haptics.Dispose();
+        Device.Dispose();
+        Mapper.Dispose();
+        Pad.Dispose();
+    }
+}

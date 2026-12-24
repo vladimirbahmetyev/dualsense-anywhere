@@ -1,0 +1,78 @@
+# Сборка и публикация DualSenseLab.exe в GitHub Releases.
+# Срабатывает на push в main, если релиза v<Version из src/Lab/Lab.csproj> ещё нет.
+# Вручную: Actions → Release → Run workflow (force пересобирает текущую версию: старый релиз удаляется).
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - build.cmd
+      - .github/workflows/release.yml
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Пересобрать, даже если релиз этой версии уже есть
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || 'false' }}
+        run: |
+          version=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' src/Lab/Lab.csproj)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$FORCE" = "true" ] || ! gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  # собираем, только если проверки прошли
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  windows:
+    needs: [check, tests]
+    if: needs.check.outputs.build == 'true'
+    concurrency:  # новая версия отменяет сборку старой: её всё равно не выложили бы
+      group: release-windows
+      cancel-in-progress: true
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Сборка
+        run: .\build.cmd
+      - name: Удалить старый релиз (force)
+        if: inputs.force
+        shell: bash
+        run: gh release delete "v$VERSION" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+      - name: Публикация в Releases
+        shell: bash
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "DualSense Lab $VERSION" --notes "Single exe: installs itself or runs without installing." \
+            dist/DualSenseLab.exe

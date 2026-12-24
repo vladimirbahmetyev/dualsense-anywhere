@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DualSense Lab</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f6, #15171b);
+  --panel: light-dark(#ffffff, #1e2126);
+  --line: light-dark(#d9dce2, #343941);
+  --text: light-dark(#1b1e24, #e8eaee);
+  --muted: light-dark(#5b6270, #9ba3b1);
+  --accent: light-dark(#1f5fd6, #6ea0ff);
+  --on-accent: light-dark(#ffffff, #0d1422);
+  --track: light-dark(#e6e8ed, #2b3037);
+  --warn: light-dark(#9a5700, #f0b35c);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 16px; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+h1 { font-size: 17px; margin: 0; white-space: nowrap; }
+#status { color: var(--muted); flex: 1; min-width: 0; }
+#status.bad { color: var(--warn); }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+main { display: grid; grid-template-columns: 180px minmax(0, 1fr) 330px; gap: 24px; max-width: 1360px; margin: 0 auto; padding: 20px 24px 60px; align-items: start; }
+nav, aside { position: sticky; top: 74px; }
+nav a { display: block; padding: 5px 0; color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--accent); }
+section { scroll-margin-top: 70px; margin-bottom: 28px; }
+h2 { font-size: 18px; margin: 0 0 4px; }
+.note { color: var(--muted); margin: 0 0 12px; max-width: 65ch; }
+.note.warn { color: var(--warn); }
+.list { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.fx + .fx { border-top: 1px solid var(--line); }
+.top { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.name { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; }
+.name b { display: block; font-weight: 600; }
+.name span { color: var(--muted); }
+.toggle { width: 104px; }
+.body { padding: 2px 14px 16px; }
+.how { max-width: 65ch; margin: 0 0 12px; }
+.params { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px 24px; }
+.params label { display: block; }
+.params .cap { display: flex; justify-content: space-between; gap: 8px; }
+.params output { color: var(--muted); font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 0; }
+select { width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); margin-top: 4px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+input[type=text] { flex: 1; min-width: 180px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.check { display: flex; align-items: center; gap: 8px; margin-top: 12px; width: fit-content; }
+.check input { accent-color: var(--accent); }
+.field { display: block; margin-top: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 12px 0; }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.k { width: 14px; height: 14px; border-radius: 4px; border: 2px solid var(--muted); }
+.k.free { border: 2px dashed var(--accent); }
+.k.mapped { background: var(--accent); border-color: var(--accent); }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--text); font-size: 18px; }
+svg .sub { fill: var(--muted); }
+.outline { fill: none; stroke: var(--line); stroke-width: 3; }
+.wire { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.ctl { cursor: pointer; outline: none; }
+.ctl .shape { fill: var(--panel); stroke: var(--muted); stroke-width: 2; }
+.ctl .glyph { text-anchor: middle; dominant-baseline: central; font-size: 15px; pointer-events: none; }
+.ctl.free .shape { stroke: var(--accent); stroke-dasharray: 5 4; }
+.ctl.free .sub, .ctl.mapped .sub { fill: var(--accent); }
+.ctl.mapped .shape { fill: var(--accent); stroke: var(--accent); }
+.ctl.mapped .glyph { fill: var(--on-accent); }
+.ctl:hover .shape, .ctl:focus-visible .shape, .ctl.sel .shape { stroke: var(--text); stroke-width: 3.5; stroke-dasharray: none; }
+.ctl.live .shape { fill: var(--text); stroke: var(--text); }
+.ctl.live .glyph { fill: var(--bg); }
+.hit { fill: transparent; }
+.edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 20px; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.edit b, .edit p { grid-column: 1 / -1; margin: 0; }
+.edit input { width: 100%; margin-top: 4px; }
+.sides { display: flex; gap: 6px; margin-bottom: 12px; }
+aside { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; max-height: calc(100vh - 94px); overflow: auto; }
+aside h3 { font-size: 15px; margin: 18px 0 8px; }
+aside h3:first-child { margin-top: 0; }
+.trigs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.zones { position: relative; height: 170px; display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
+.zone { flex: 1; background: var(--track); border-radius: 2px; position: relative; overflow: hidden; }
+.zone i { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: .75; }
+.finger { position: absolute; left: -4px; right: -4px; height: 3px; background: var(--text); border-radius: 2px; }
+.small { font-size: 13px; color: var(--muted); }
+.meter { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 8px; margin: 5px 0; }
+.wide { grid-template-columns: 200px 1fr; }
+.bar { height: 10px; background: var(--track); border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+.leds { display: flex; align-items: center; gap: 7px; }
+#light { flex: 1; height: 14px; border-radius: 3px; border: 1px solid var(--line); }
+.led { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--muted); }
+.led.on { background: var(--text); }
+code { font: 13px/1.5 Consolas, monospace; word-break: break-word; }
+#active div { padding: 2px 0; }
+#error { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 6px; max-width: 90vw; }
+@media (max-width: 1080px) { main { grid-template-columns: minmax(0, 1fr) 300px; } nav { display: none; } }
+@media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); padding: 14px; } aside { position: static; order: -1; max-height: none; } header { padding: 10px 14px; flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>DualSense Lab</h1>
+  <div id="status" role="status">Подключаюсь к программе</div>
+  <button class="btn" id="stop" title="Клавиша Esc">Выключить всё (Esc)</button>
+</header>
+<main>
+  <nav id="nav" aria-label="Разделы"></nav>
+  <div id="groups">
+    <section id="profiles">
+      <h2>Профили игр</h2>
+      <p class="note">Профиль помнит включённые эффекты, их настройки и геймпад. Включи эффекты ниже, а потом сохрани их сюда.</p>
+      <div class="list" id="plist"></div>
+      <form class="row" id="pnew">
+        <input type="text" id="pname" maxlength="60" placeholder="Название нового профиля" aria-label="Название нового профиля" required>
+        <button class="btn">Создать из включённого</button>
+      </form>
+      <label class="check"><input type="checkbox" id="pauto"> Включать профиль, когда запускается его игра</label>
+    </section>
+    <section id="controls">
+      <h2>Кнопки и жесты</h2>
+      <p class="note">Нажми на кнопку или жест на схеме, чтобы переназначить. Попробуй их и на геймпаде: сработавшее подсветится.</p>
+      <div class="list" style="padding:14px">
+        <label id="cwrap">Профиль <select id="cprofile"></select></label>
+        <div class="legend small"><span><i class="k free"></i>свободно</span><span><i class="k used"></i>занято игрой</span><span><i class="k mapped"></i>переназначено</span></div>
+        <svg id="cmap" viewBox="0 0 1000 560" aria-label="Кнопки геймпада"></svg>
+        <svg id="gmap" viewBox="0 0 1000 300" aria-label="Жесты"></svg>
+        <div id="cedit" aria-live="polite"></div>
+      </div>
+    </section>
+    <section id="games">
+      <h2>Геймпад для игр</h2>
+      <p class="note">Выбери, какой геймпад увидит игра, а управлять будешь с DualSense. Эффекты ниже работают и во время игры.</p>
+      <div class="list">
+        <div class="top">
+          <div class="name" style="cursor:default"><b>Виртуальный геймпад</b><span id="pstatus"></span></div>
+          <div class="sides" id="pads" style="margin:0" role="group" aria-label="Какой геймпад видит игра"></div>
+        </div>
+        <div class="body">
+          <div class="meter wide"><span>Нажато</span><span id="pressed" class="small"></span></div>
+          <div class="meter wide"><span>Вибрация от игры, левый</span><div class="bar"><i id="xl"></i></div></div>
+          <div class="meter wide"><span>Вибрация от игры, правый</span><div class="bar"><i id="xr"></i></div></div>
+          <p class="small" id="phint"></p>
+          <div class="small">Пока включена точная хаптика, вибрация от игры не проходит: моторы одни и те же.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <aside aria-label="Что сейчас на геймпаде">
+    <h3>Курки</h3>
+    <div class="trigs" id="trigs"></div>
+    <div class="small">Полоса показывает силу эффекта в зоне, черта показывает палец.</div>
+    <h3>Моторы</h3>
+    <div class="meter"><span>Левый</span><div class="bar"><i id="ml"></i></div></div>
+    <div class="meter"><span>Правый</span><div class="bar"><i id="mr"></i></div></div>
+    <div class="small" id="mode"></div>
+    <h3>Свет</h3>
+    <div class="leds"><div id="light"></div><span id="leds" class="leds"></span></div>
+    <h3>Включено</h3>
+    <div id="active"></div>
+  </aside>
+</main>
+<div id="error" role="alert" hidden></div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const NOTES = {
+  'Режимы прошивки': 'Всё, что умеет сам геймпад. Остальные курки собраны из этих режимов.',
+  'Готовые курки': 'Те же режимы с подобранными настройками.',
+  'Умные курки': 'Программа следит за нажатием и меняет режим на ходу.',
+  'Левый и правый мотор': 'Обычная вибрация. Работает без аудиоустройства.',
+  'Локальная вибрация': 'Две рукоятки и два курка дают четыре отдельные точки.',
+  'Сцены': 'Несколько выходов вместе, как это было бы в игре.',
+  'Во время игры': 'Работает от вибрации, которую шлёт игра, поэтому без игры молчит. Нужны виртуальный геймпад и включённое аудиоустройство DualSense.',
+  'Точная хаптика': 'Моторы играют произвольную волну. Эффекты этого раздела можно накладывать друг на друга.',
+  'Свет': 'Можно включать вместе с любыми другими эффектами.',
+};
+const MODES = { '05': 'свободен', '21': 'сопротивление', '22': 'тетива', '23': 'галоп', '25': 'спуск', '26': 'вибрация', '27': 'механизм' };
+const PADS = [
+  ['Off', 'Выключен', 'Игры видят только сам DualSense.'],
+  ['Xbox360', 'Xbox 360', 'Подходит почти всем играм, в том числе Silver Palace. Меняй до запуска игры.'],
+  ['DualShock4', 'DualShock 4', 'Для игр с поддержкой геймпада PS4: в них будут значки PlayStation. Вибрация от игры, гироскоп и касания тачпада пока не передаются. Меняй до запуска игры.'],
+];
+const fx = new Map();
+let errorTimer;
+
+async function post(path, body) {
+  try {
+    const r = await fetch('/api/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) fail((await r.json().catch(() => ({}))).error || 'Программа вернула ошибку ' + r.status);
+  } catch { fail('Программа не отвечает. Проверь, что её значок есть в трее.'); }
+}
+function fail(text) {
+  $('error').textContent = text; $('error').hidden = false;
+  clearTimeout(errorTimer); errorTimer = setTimeout(() => $('error').hidden = true, 5000);
+}
+
+function buildEffect(e) {
+  const s = { def: e, side: e.defaultSide, values: Object.fromEntries(e.params.map(p => [p.key, p.default])), on: false, touched: 0 };
+  const start = () => post('start', { id: e.id, side: s.side, values: s.values });
+  const root = el('div', 'fx'), top = el('div', 'top'), name = el('button', 'name'), body = el('div', 'body');
+  name.append(el('b', '', e.name), el('span', '', e.summary));
+  name.setAttribute('aria-expanded', 'false');
+  body.hidden = true;
+  const open = v => { body.hidden = !v; name.setAttribute('aria-expanded', String(v)); };
+  name.onclick = () => open(body.hidden);
+  s.toggle = el('button', 'btn toggle', 'Включить');
+  s.toggle.setAttribute('aria-label', 'Включить: ' + e.name);
+  s.toggle.onclick = () => { if (s.on) return post('stop', { id: e.id }); open(true); start(); };
+  top.append(name, s.toggle);
+  body.append(el('p', 'how', e.how));
+
+  if (e.kind === 'Trigger') {
+    const sides = el('div', 'sides');
+    for (const [v, t] of [['L2', 'L2'], ['R2', 'R2'], ['both', 'Оба']]) {
+      const b = el('button', 'btn' + (v === s.side ? ' on' : ''), t);
+      b.dataset.side = v;
+      b.setAttribute('aria-pressed', String(v === s.side));
+      b.onclick = () => {
+        s.side = v;
+        for (const c of sides.children) { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', String(c === b)); }
+        if (s.on) start();
+      };
+      sides.append(b);
+    }
+    body.append(sides);
+  }
+
+  const params = el('div', 'params'), inputs = [];
+  // Показать то, что реально включено: профиль или другая вкладка могли изменить настройки.
+  s.sync = (side, values) => {
+    if (Date.now() - s.touched < 600) return;
+    s.side = side;
+    for (const c of body.querySelectorAll('.sides button')) { const on = c.dataset.side === side; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); }
+    for (const [p, i, show] of inputs) if (values[p.key] !== s.values[p.key]) { s.values[p.key] = i.value = values[p.key]; show(); }
+  };
+  let pending;
+  const push = () => { s.touched = Date.now(); if (!s.on || pending) return; pending = setTimeout(() => { pending = 0; post('values', { id: e.id, values: s.values }); }, 40); };
+  for (const p of e.params) {
+    const label = el('label'), cap = el('span', 'cap');
+    cap.append(el('span', '', p.label));
+    label.append(cap);
+    let show = () => {}, input;
+    if (p.options) {
+      input = el('select');
+      p.options.forEach((o, i) => input.add(new Option(o, i)));
+    } else {
+      input = el('input'); input.type = 'range';
+      input.min = p.min; input.max = p.max; input.step = p.step;
+      const out = el('output'); cap.append(out);
+      show = () => out.textContent = String(+(+input.value).toFixed(2)).replace('.', ',') + (p.unit ? ' ' + p.unit : '');
+    }
+    input.value = p.default; show();
+    input.oninput = () => { s.values[p.key] = +input.value; show(); push(); };
+    inputs.push([p, input, () => show()]);
+    label.append(input); params.append(label);
+  }
+  body.append(params);
+  if (inputs.length) {
+    const reset = el('button', 'btn', 'Сбросить настройки');
+    reset.style.marginTop = '14px';
+    reset.onclick = () => { for (const [p, i, show] of inputs) { i.value = p.default; s.values[p.key] = p.default; show(); } push(); };
+    body.append(reset);
+  }
+  root.append(top, body);
+  fx.set(e.id, s);
+  return root;
+}
+
+function buildTrigger(name) {
+  const root = el('div'), zones = el('div', 'zones'), bars = [];
+  for (let i = 0; i < 10; i++) { const z = el('div', 'zone'), b = el('i'); z.append(b); zones.append(z); bars.push(b); }
+  const finger = el('div', 'finger'), mode = el('div'), bytes = el('code'), phase = el('div', 'small');
+  zones.append(finger);
+  root.append(el('b', '', name), zones, mode, phase, bytes);
+  $('trigs').append(root);
+  return (hex, pull, ph) => {
+    zoneForces(hex).forEach((f, i) => bars[i].style.width = f * 100 + '%');
+    finger.style.top = `calc(${pull * 100}% - 1px)`;
+    mode.textContent = MODES[hex.slice(0, 2)] || hex.slice(0, 2);
+    phase.textContent = `нажат на ${Math.round(pull * 100)} %, фаза ${ph}`;
+    bytes.textContent = hex.match(/../g).join(' ');
+  };
+}
+
+// Обратный разбор 11 байт эффекта в силу по зонам, чтобы видеть, что реально отправлено.
+function zoneForces(hex) {
+  const b = hex.match(/../g).map(x => parseInt(x, 16)), mask = b[1] | b[2] << 8, out = Array(10).fill(0);
+  if (b[0] === 0x21 || b[0] === 0x26) {
+    const f = (b[3] | b[4] << 8 | b[5] << 16 | b[6] << 24) >>> 0;
+    return out.map((_, i) => mask >> i & 1 ? ((f >>> 3 * i & 7) + 1) / 8 : 0);
+  }
+  if (b[0] === 0x05) return out;
+  const on = out.map((_, i) => i).filter(i => mask >> i & 1), lo = on[0], hi = on[on.length - 1];
+  const force = b[0] === 0x23 ? 1 : b[0] === 0x27 ? Math.max(b[3] & 7, b[3] >> 3 & 7) / 7 : ((b[3] & 7) + 1) / 8;
+  return out.map((_, i) => i >= lo && i <= hi ? force : 0);
+}
+
+let profiles = [], profileRev = null, profileState = '';
+const openProfiles = new Set();
+
+async function renderProfiles(p) {
+  const key = JSON.stringify(p);
+  if (key === profileState) return;
+  profileState = key;
+  if (p.rev !== profileRev) {
+    try {
+      const r = await (await fetch('/api/profiles')).json();
+      profiles = r.profiles; profileRev = p.rev; $('pauto').checked = r.auto;
+    } catch { profileState = ''; return; }
+    $('plist').replaceChildren(...(profiles.length ? profiles.map(buildProfile) : [el('div', 'top small', 'Профилей пока нет.')]));
+  }
+  for (const row of $('plist').children) row.update?.(p);
+  refreshControls(p.active);
+}
+
+function buildProfile(p) {
+  const root = el('div', 'fx'), top = el('div', 'top'), name = el('button', 'name'), body = el('div', 'body'), sub = el('span');
+  name.append(el('b', '', p.name), sub);
+  const show = v => { body.hidden = !v; name.setAttribute('aria-expanded', String(v)); v ? openProfiles.add(p.id) : openProfiles.delete(p.id); };
+  name.onclick = () => show(body.hidden);
+  const save = el('button', 'btn', 'Сохранить изменения'), toggle = el('button', 'btn toggle');
+  save.onclick = () => post('profiles/save', { id: p.id });
+  top.append(name, save, toggle);
+
+  const names = p.effects.map(e => fx.get(e.id)?.def.name).filter(Boolean);
+  const pad = PADS.find(x => x[0] === p.pad)[1];
+  body.append(el('p', 'how', `Геймпад: ${pad}. Эффекты: ${names.length ? names.join(', ') : 'нет'}.`));
+
+  const title = el('input'), exe = el('input'), pick = el('select');
+  title.type = exe.type = 'text'; title.maxLength = 60; title.value = p.name; exe.value = p.process;
+  exe.placeholder = 'Например, game.exe'; title.style.width = exe.style.width = '100%';
+  const field = (text, ...inputs) => { const l = el('label', 'field', text); l.append(...inputs); return l; };
+  const load = async () => {
+    try {
+      const list = await (await fetch('/api/windows')).json();
+      pick.replaceChildren(new Option('Выбрать из открытых окон', ''), ...list.map(w => new Option(`${w.title.slice(0, 60)} (${w.name})`, w.name)));
+    } catch { fail('Не удалось получить список окон'); }
+  };
+  pick.add(new Option('Выбрать из открытых окон', ''));
+  pick.setAttribute('aria-label', 'Выбрать игру из открытых окон');
+  pick.onpointerenter = pick.onfocus = () => { if (!pick.loaded) { pick.loaded = true; load(); } };
+  pick.onchange = () => { if (pick.value) exe.value = pick.value; };
+  const buttons = el('div', 'row'), apply = el('button', 'btn', 'Сохранить название и игру');
+  const rewrite = el('button', 'btn', 'Записать включённые эффекты'), del = el('button', 'btn', 'Удалить профиль');
+  apply.onclick = () => post('profiles/edit', { id: p.id, name: title.value, process: exe.value });
+  rewrite.onclick = () => post('profiles/save', { id: p.id });
+  let sure;
+  del.onclick = () => {
+    if (sure) return post('profiles/delete', { id: p.id });
+    del.textContent = 'Точно удалить?';
+    sure = setTimeout(() => { sure = 0; del.textContent = 'Удалить профиль'; }, 4000);
+  };
+  buttons.append(apply, rewrite, del);
+  const safe = el('input'), safeRow = el('label', 'check'), risk = el('p', 'note' + (p.safe ? '' : ' warn'));
+  safe.type = 'checkbox'; safe.checked = p.safe;
+  safe.onchange = () => post('profiles/safe', { id: p.id, on: safe.checked });
+  safeRow.append(safe, el('b', '', 'Безопасный режим'));
+  risk.style.margin = '4px 0 0';
+  risk.textContent = p.safe
+    ? 'Программа только изображает геймпад и не нажимает клавиши. В сетевых играх с античитом за сторонние программы можно получить бан, поэтому держи режим включённым. Он снижает риск, но не убирает его: античиту может не понравиться и виртуальный геймпад.'
+    : 'Выключен: программа может нажимать клавиши. В сетевых играх с античитом за это можно получить бан. Выключай только для одиночных игр.';
+  body.append(safeRow, risk);
+  body.append(field('Название', title), field('Процесс игры', exe, pick), buttons);
+  root.append(top, body);
+  show(openProfiles.has(p.id));
+
+  root.update = s => {
+    const on = s.active === p.id, dirty = on && s.dirty;
+    toggle.textContent = on ? 'Выключить' : 'Включить';
+    toggle.setAttribute('aria-label', toggle.textContent + ' профиль ' + p.name);
+    toggle.classList.toggle('on', on);
+    toggle.onclick = () => post('profiles/activate', { id: on ? null : p.id });
+    save.hidden = !dirty;
+    rewrite.hidden = on;
+    sub.textContent = (s.game === p.id ? 'Игра запущена' : p.process ? 'Игра: ' + p.process : 'Без привязки к игре') + (p.safe ? '' : '. Безопасный режим выключен') + (dirty ? '. Есть несохранённые изменения' : '');
+  };
+  return root;
+}
+
+// ── Схема кнопок ──
+const NAMES = {
+  L2: 'L2', R2: 'R2', L1: 'L1', R1: 'R1', Create: 'Create', Options: 'Options', PS: 'PS', Mic: 'Микрофон',
+  Up: 'Вверх', Down: 'Вниз', Left: 'Влево', Right: 'Вправо', Triangle: 'Треугольник', Circle: 'Круг', Cross: 'Крест', Square: 'Квадрат',
+  L3: 'L3 (нажать стик)', R3: 'R3 (нажать стик)', Touchpad: 'Тачпад',
+  TouchLeft: 'Клик слева', TouchRight: 'Клик справа', SwipeUp: 'Свайп вверх', SwipeDown: 'Свайп вниз',
+  SwipeLeft: 'Свайп влево', SwipeRight: 'Свайп вправо', Shake: 'Встряхнуть',
+};
+const XBOX = { Cross: 'A', Circle: 'B', Square: 'X', Triangle: 'Y', L1: 'LB', R1: 'RB', L2: 'LT', R2: 'RT', L3: 'LS', R3: 'RS', Create: 'View', Options: 'Menu', PS: 'Xbox' };
+// id: [x, y, значок, форма, сторона подписи, y подписи]
+const SPOTS = {
+  L2: [335, 62, 'L2', [76, 40, 12], 'l', 40], L1: [335, 104, 'L1', [76, 24, 10], 'l', 98],
+  Create: [388, 176, '', [14, 34, 7], 'l', 156], Up: [325, 208, '▲', [28, 32, 6], 'l', 214],
+  Left: [293, 240, '◀', [32, 28, 6], 'l', 272], Right: [357, 240, '▶', [32, 28, 6], 'l', 330],
+  Down: [325, 272, '▼', [28, 32, 6], 'l', 388], L3: [420, 345, 'L3', 36, 'l', 446],
+  R2: [665, 62, 'R2', [76, 40, 12], 'r', 40], R1: [665, 104, 'R1', [76, 24, 10], 'r', 98],
+  Options: [612, 176, '', [14, 34, 7], 'r', 156], Triangle: [675, 203, '△', 17, 'r', 214],
+  Circle: [712, 240, '○', 17, 'r', 272], Square: [638, 240, '□', 17, 'r', 330],
+  Cross: [675, 277, '✕', 17, 'r', 388], R3: [580, 345, 'R3', 36, 'r', 446],
+  PS: [500, 330, 'PS', 15, 'b', 380], Mic: [500, 368, '', [34, 12, 6], 'b', 620],
+};
+const GESTURES = {
+  TouchLeft: [290, 248, 'Клик'], TouchRight: [710, 248, 'Клик'], SwipeUp: [500, 62, '▲'], SwipeDown: [500, 238, '▼'],
+  SwipeLeft: [425, 150, '◀'], SwipeRight: [575, 150, '▶'], Shake: [905, 150, '↔'],
+};
+const svg = (tag, attrs = {}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+const spots = new Map();
+let selected = null, chosen = null, targets = { pad: [], keys: [] };
+
+function addSpot(parent, id, draw) {
+  const g = svg('g', { class: 'ctl', tabindex: 0, role: 'button' });
+  const sub = draw(g);
+  const pick = () => { selected = id; drawControls(); editControl(); };
+  g.onclick = pick;
+  g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+  parent.append(g);
+  spots.set(id, { g, sub });
+}
+function shape(x, y, s) {
+  return Array.isArray(s) ? svg('rect', { class: 'shape', x: x - s[0] / 2, y: y - s[1] / 2, width: s[0], height: s[1], rx: s[2] })
+    : svg('circle', { class: 'shape', cx: x, cy: y, r: s });
+}
+function buildMap() {
+  const m = $('cmap'), wires = svg('g');
+  m.append(svg('path', { class: 'outline', d: 'M330 130 C298 132 280 152 268 192 L224 405 C212 470 248 512 290 496 C330 480 350 425 385 402 L615 402 C650 425 670 480 710 496 C752 512 788 470 776 405 L732 192 C720 152 702 132 670 130 Z' }),
+    svg('rect', { class: 'outline', x: 408, y: 130, width: 184, height: 128, rx: 14 }),
+    svg('text', { x: 500, y: 200, class: 'sub', 'text-anchor': 'middle' }, 'жесты ниже'), wires);
+  for (const [id, [x, y, glyph, s, side, ly]] of Object.entries(SPOTS)) {
+    const bottom = side === 'b', lx = bottom ? ly : side === 'l' ? 8 : 800, ty = bottom ? 515 : ly;
+    const end = bottom ? [ly, 496] : [side === 'l' ? 205 : 792, ly];
+    const mid = bottom ? [ly, 440] : [side === 'l' ? 232 : 768, ly];
+    wires.append(svg('path', { class: 'wire', d: `M${end} L${mid} L${x} ${y}` }));
+    addSpot(m, id, g => {
+      const anchor = bottom ? 'middle' : 'start';
+      const sub = svg('text', { class: 'sub', x: lx, y: ty + 20, 'text-anchor': anchor });
+      g.append(svg('rect', { class: 'hit', x: bottom ? lx - 95 : lx - 6, y: ty - 20, width: 200, height: 48 }), shape(x, y, s),
+        svg('text', { class: 'glyph', x, y }, glyph), svg('text', { x: lx, y: ty, 'text-anchor': anchor }, NAMES[id].split(' (')[0]), sub);
+      return sub;
+    });
+  }
+  const p = $('gmap');
+  p.append(svg('rect', { class: 'outline', x: 190, y: 12, width: 620, height: 276, rx: 26 }), svg('path', { class: 'wire', d: 'M500 100 V200', 'stroke-dasharray': '4 6' }));
+  for (const [id, [x, y, glyph]] of Object.entries(GESTURES)) addSpot(p, id, g => {
+    const up = id.startsWith('Swipe'), wide = !up;
+    // Подпись рядом со значком: у левого свайпа слева, у остальных справа.
+    const left = id === 'SwipeLeft', tx = wide ? x : left ? x - 32 : x + 32, anchor = wide ? 'middle' : left ? 'end' : 'start';
+    const ty = wide ? y - (id === 'Shake' ? 58 : 60) : y - 3;
+    const sub = svg('text', { class: 'sub', x: tx, y: ty + 21, 'text-anchor': anchor });
+    g.append(svg('rect', { class: 'hit', x: wide ? x - 90 : left ? x - 215 : x - 24, y: wide ? ty - 20 : y - 26, width: wide ? 180 : 240, height: wide ? 100 : 52 }),
+      shape(x, y, wide ? [84, 40, 12] : 22), svg('text', { class: 'glyph', x, y }, glyph),
+      svg('text', { x: tx, y: ty, 'text-anchor': anchor }, NAMES[id]), sub);
+    return sub;
+  });
+}
+const targetName = t => t.startsWith('Key.') ? 'клавиша ' + t.slice(4) : NAMES[t.slice(4)].split(' (')[0] + (XBOX[t.slice(4)] ? ` / ${XBOX[t.slice(4)]}` : '');
+const current = () => profiles.find(p => p.id === chosen);
+function drawControls() {
+  const p = current();
+  for (const [id, { g, sub }] of spots) {
+    const c = p?.controls[id] || { label: '', target: '' };
+    const kind = c.target ? 'mapped' : c.label ? 'used' : 'free';
+    for (const k of ['mapped', 'used', 'free']) g.classList.toggle(k, k === kind);
+    g.classList.toggle('sel', id === selected);
+    const text = c.target ? '→ ' + targetName(c.target) : c.label || 'свободно';
+    sub.textContent = text.length > 21 ? text.slice(0, 20) + '…' : text;
+    g.setAttribute('aria-label', NAMES[id] + ': ' + text);
+  }
+}
+function editControl() {
+  const box = $('cedit'), p = current();
+  if (!selected || !p) { box.replaceChildren(); return; }
+  const id = selected, c = p.controls[id] || { label: '', target: '' };
+  const wrap = el('div', 'edit'), label = el('input'), target = el('select');
+  label.type = 'text'; label.maxLength = 60; label.value = c.label; label.placeholder = 'Ничего';
+  const send = () => post('profiles/control', { id: p.id, control: id, label: label.value, target: target.value });
+  target.add(new Option('Не переназначать', ''));
+  for (const [title, list] of [['Кнопки геймпада', targets.pad], ['Клавиатура', targets.keys]]) {
+    const g = el('optgroup'); g.label = title;
+    if (list === targets.keys && p.safe) { g.label = 'Клавиатура: мешает безопасный режим'; g.disabled = true; }
+    for (const t of list) if (t !== 'Pad.' + id) g.append(new Option(t.startsWith('Key.') ? t.slice(4) : targetName(t), t));
+    target.append(g);
+  }
+  target.value = c.target;
+  label.onchange = target.onchange = send;
+  const l1 = el('label', 'field', 'Что делает в игре'), l2 = el('label', 'field', 'Нажимать вместо этого');
+  l1.append(label); l2.append(target);
+  wrap.append(el('b', '', NAMES[id]), l1);
+  if (id === 'L2' || id === 'R2') wrap.append(el('p', 'small', 'Курок можно только подписать: его ход нужен эффектам.'));
+  else wrap.append(l2);
+  if (c.target.startsWith('Key.')) wrap.append(el('p', 'note warn', p.safe ? 'Не работает: в профиле включён безопасный режим.' : 'Клавишу нажимает программа. В сетевых играх с античитом за это можно получить бан.'));
+  box.replaceChildren(wrap);
+}
+function refreshControls(active) {
+  const s = $('cprofile');
+  if (active && active !== refreshControls.last) chosen = active;
+  refreshControls.last = active;
+  if (!current()) chosen = profiles[0]?.id ?? null;
+  s.replaceChildren(...profiles.map(p => new Option(p.name + (p.id === active ? ' (включён)' : ''), p.id)));
+  s.value = chosen ?? '';
+  $('cwrap').hidden = !profiles.length;
+  drawControls();
+  if (!$('cedit').contains(document.activeElement) || refreshControls.rev !== profileRev) editControl();
+  refreshControls.rev = profileRev;
+}
+
+let activeKey = null, hapticNote;
+function render(s, l2, r2) {
+  $('status').textContent = s.status;
+  $('status').classList.toggle('bad', !s.connected);
+  l2(s.output.l2, s.input.l2, s.input.l2Phase);
+  r2(s.output.r2, s.input.r2, s.input.r2Phase);
+  const hd = !s.output.rumble;
+  $('ml').style.width = (hd ? s.haptics.left : s.output.left / 255) * 100 + '%';
+  $('mr').style.width = (hd ? s.haptics.right : s.output.right / 255) * 100 + '%';
+  $('mode').textContent = hd ? 'Режим: моторы слушают аудиоканалы 3-4' : 'Режим: обычная вибрация';
+  $('light').style.background = s.output.light;
+  [...$('leds').children].forEach((d, i) => d.classList.toggle('on', !!(s.output.player >> i & 1)));
+  hapticNote.textContent = s.haptics.ok ? NOTES['Точная хаптика']
+    : `Недоступна: ${s.haptics.status}. Включить: Win+R, mmsys.cpl, вкладка «Воспроизведение», правой кнопкой по списку, «Показать отключённые устройства», включить DualSense. В динамик программа звук не шлёт.`;
+  hapticNote.classList.toggle('warn', !s.haptics.ok);
+
+  renderProfiles(s.profiles);
+  for (const [id, { g }] of spots) g.classList.toggle('live', s.controls.includes(id));
+  $('pstatus').textContent = s.pad.status;
+  $('phint').textContent = PADS.find(p => p[0] === s.pad.type)[2];
+  for (const b of $('pads').children) {
+    const on = b.dataset.type === s.pad.type;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+  }
+  $('pressed').textContent = s.input.buttons || 'ничего';
+  $('xl').style.width = s.pad.left / 2.55 + '%';
+  $('xr').style.width = s.pad.right / 2.55 + '%';
+
+  const key = JSON.stringify([s.active, s.haptics.ok]);
+  if (key === activeKey) return;
+  activeKey = key;
+  const on = new Map(s.active.map(a => [a.id, a]));
+  for (const [id, f] of fx) {
+    f.on = on.has(id);
+    if (f.on) f.sync(on.get(id).side, on.get(id).values);
+    f.toggle.textContent = f.on ? 'Выключить' : 'Включить';
+    f.toggle.setAttribute('aria-label', f.toggle.textContent + ': ' + f.def.name);
+    f.toggle.classList.toggle('on', f.on);
+    f.toggle.disabled = f.def.kind === 'Haptic' && !s.haptics.ok && !f.on;
+  }
+  $('active').replaceChildren(...(s.active.length ? s.active.map(a => {
+    const d = fx.get(a.id).def;
+    return el('div', '', d.name + (d.kind === 'Trigger' ? ` (${a.side === 'both' ? 'оба курка' : a.side})` : ''));
+  }) : [el('div', 'small', 'Ничего')]));
+}
+
+(async () => {
+  let effects;
+  try { effects = await (await fetch('/api/effects')).json(); }
+  catch { $('status').textContent = 'Не удалось загрузить каталог, обнови страницу'; return; }
+  const groups = Map.groupBy ? Map.groupBy(effects, e => e.group) : effects.reduce((m, e) => m.set(e.group, [...(m.get(e.group) || []), e]), new Map());
+  for (const [type, name] of PADS) {
+    const b = el('button', 'btn', name);
+    b.dataset.type = type;
+    b.onclick = () => post('pad', { type });
+    $('pads').append(b);
+  }
+  let n = 0;
+  try { targets = await (await fetch('/api/targets')).json(); } catch { fail('Не удалось загрузить список кнопок'); }
+  buildMap();
+  $('cprofile').onchange = e => { chosen = e.target.value; drawControls(); editControl(); };
+  $('pnew').onsubmit = e => { e.preventDefault(); post('profiles/create', { name: $('pname').value }); $('pname').value = ''; };
+  $('pauto').onchange = e => post('profiles/auto', { on: e.target.checked });
+  const prof = el('a', '', 'Профили игр'); prof.href = '#profiles'; $('nav').append(prof);
+  const ctl = el('a', '', 'Кнопки и жесты'); ctl.href = '#controls'; $('nav').append(ctl);
+  const games = el('a', '', 'Геймпад для игр'); games.href = '#games'; $('nav').append(games);
+  for (const [name, list] of groups) {
+    const sec = el('section'), box = el('div', 'list'), note = el('p', 'note', NOTES[name]), link = el('a', '', name);
+    sec.id = 'g' + n++; link.href = '#' + sec.id;
+    if (name === 'Точная хаптика') hapticNote = note;
+    box.append(...list.map(buildEffect));
+    sec.append(el('h2', '', name), note, box);
+    $('groups').append(sec); $('nav').append(link);
+  }
+  for (let i = 0; i < 5; i++) $('leds').append(el('span', 'led'));
+  const l2 = buildTrigger('L2'), r2 = buildTrigger('R2');
+  const live = new EventSource('/api/live');
+  live.onmessage = m => render(JSON.parse(m.data), l2, r2);
+  live.onerror = () => { $('status').textContent = 'Программа не отвечает. Запусти её снова, страница подключится сама.'; $('status').classList.add('bad'); };
+  $('stop').onclick = () => post('stop', {});
+  addEventListener('keydown', e => { if (e.key === 'Escape') post('stop', {}); });
+})();
+</script>
+</body>
+</html>

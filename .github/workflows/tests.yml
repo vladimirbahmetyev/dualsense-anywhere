@@ -1,0 +1,67 @@
+# Сборка без предупреждений, тесты и проверка готового exe: установка, запуск, панель, удаление.
+# Геймпада на сервере нет, поэтому сами эффекты проверяются вручную.
+name: Tests
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore:
+      - '**.md'
+      - docs/**
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Сборка (предупреждения = ошибки)
+        run: dotnet build tests/Tests -c Release -warnaserror
+      - name: Тесты
+        run: dotnet test tests/Tests -c Release --no-build
+      - name: Готовый exe
+        run: .\build.cmd
+      - name: Установка, запуск, панель, удаление
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "$env:LOCALAPPDATA\Programs\DualSenseLab\DualSenseLab.exe"
+          function Invoke-App($path, $arguments) {
+            $p = Start-Process $path $arguments -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "$arguments не завершился" }
+            if ($p.ExitCode -ne 0) { throw "$arguments вернул $($p.ExitCode)" }
+          }
+          Invoke-App dist\DualSenseLab.exe '--install --quiet'
+          if (-not (Test-Path $exe)) { throw 'exe не установился' }
+          $app = Start-Process $exe '--tray' -PassThru
+          $page = $null
+          foreach ($i in 1..60) {
+            try { $page = Invoke-WebRequest http://127.0.0.1:5178/ -TimeoutSec 2; break } catch { Start-Sleep 1 }
+          }
+          if (-not $page -or $page.Content -notmatch 'DualSense Lab') { throw 'панель не открылась' }
+          $effects = Invoke-RestMethod http://127.0.0.1:5178/api/effects
+          $profiles = (Invoke-RestMethod http://127.0.0.1:5178/api/profiles).profiles
+          if ($effects.Count -lt 50 -or $profiles[0].pad -ne 'Xbox360') { throw 'API вернул не то' }
+          $body = @{ id = $profiles[0].id } | ConvertTo-Json
+          Invoke-RestMethod http://127.0.0.1:5178/api/profiles/save -Method Post -ContentType application/json -Body $body
+          if ($app.HasExited) { throw 'программа упала' }
+          # удаление само закрывает работающую копию
+          Invoke-App $exe '--uninstall --quiet'
+          foreach ($i in 1..30) { if (-not (Test-Path $exe)) { break }; Start-Sleep 1 }
+          if (Test-Path $exe) { throw 'exe не удалился' }
+          if (-not $app.WaitForExit(5000)) { throw 'программа не закрылась' }
+          if (-not (Test-Path "$env:APPDATA\DualSenseLab\settings.json")) { throw 'профили должны остаться' }
+          "OK: $($effects.Count) эффектов"
+      - name: Журнал программы
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:APPDATA\DualSenseLab\log.txt" -ErrorAction SilentlyContinue; exit 0
