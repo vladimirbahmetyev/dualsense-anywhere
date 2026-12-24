@@ -598,12 +598,13 @@ public static class Catalog
             "Копыта стучат неровно: короткий промежуток, длинный, и снова. По этому рисунку программа отличает галоп от бега, поэтому первые несколько секунд он идёт как «Шаги», а потом они замолкают сами. После кнопки транспорта галоп находится быстрее, а повторное нажатие сразу возвращает шаги.",
             [Power(0.7f), Level("tone", "Характер", 0.6f, "мягкий", "звонкий", hint: "Мягкий для травы, звонкий для мостовой."),
              new("lead", "Опережение", 0, 80, 15, 5, "мс", Low: "по звуку", High: "заранее", Hint: "Толчок приходит раньше на это время и не отстаёт от копыт."),
-             Choice("mount", "Кнопка транспорта", 0, "Треугольник", "Вверх", "Вниз", "L3", "Нет такой")],
+             Choice("mount", "Кнопка транспорта", 0, "Треугольник", "Вверх", "Вниз", "L3", "Нет такой"),
+             Choice("when", "Когда", 0, "Только пока веду левый стик", "Всегда")],
             r =>
             {
                 int seen = r.Sound.Signal.LastStep.Seq;
                 double started = double.NaN;
-                float side = 1, last = -1;
+                float side = 1, last = -1, moving = 1;
                 var ahead = new PatternPredictor();
                 void Knock(GrainVoice g)
                 {
@@ -615,13 +616,16 @@ public static class Catalog
                     g.Hit(80 + 70 * r["tone"], p, 18 - 10 * r["tone"], side * 0.6f);
                     g.Tap(300, p * r["tone"], 2, side * 0.6f);
                 }
-                r.Voice = new GrainVoice((g, _) =>
+                r.Voice = new GrainVoice((g, dt) =>
                 {
-                    if (ahead.Due(g.Time, r["lead"] / 1000)) Knock(g);
+                    moving = Sq(r.In.LeftX) + Sq(r.In.LeftY) > 0.06f ? 0 : moving + dt;
+                    bool still = r.Int("when") == 0 && moving > 0.4f; // в разговоре стик отпущен, а речь бывает похожа на галоп
+                    if (still) ahead.Stop();
+                    else if (ahead.Due(g.Time, r["lead"] / 1000)) Knock(g);
                     var s = r.Sound.Signal.LastStep;
                     if (s.Seq == seen) return;
                     seen = s.Seq;
-                    if (s.Gallop <= 0) { ahead.Stop(); return; }
+                    if (still || s.Gallop <= 0) { ahead.Stop(); return; }
                     if (s.Excess < GallopDetector.Weakest) return;
                     if (double.IsNaN(started)) started = s.Time;
                     if (ahead.Heard(g.Time, (float)(s.Time - started), s.Gallop)) Knock(g);
@@ -695,7 +699,8 @@ public static class Catalog
 
         new("dash", Kind.Haptic, "Во время игры", "Рывок", "Толчок в ту сторону, куда ведёшь стик, в момент нажатия.",
             "Работает от кнопки, а не от звука, поэтому не отстаёт. Программа не знает, случился ли рывок в игре: если на него не хватило сил, толчок всё равно придёт.",
-            [Power(0.7f), Choice("button", "Кнопка рывка", 0, "R1", "Круг", "Крест", "L1")],
+            [Power(0.7f), Choice("button", "Кнопка рывка", 0, "R1", "Круг", "Крест", "L1"),
+             Choice("still", "Если стик отпущен", 0, "Молчать", "Толкать по центру")],
             r =>
             {
                 bool was = true;
@@ -706,7 +711,9 @@ public static class Catalog
                     var i = r.In;
                     since += dt;
                     bool now = i.Buttons.HasFlag(r.Int("button") switch { 1 => PadButtons.Circle, 2 => PadButtons.Cross, 3 => PadButtons.L1, _ => PadButtons.R1 });
-                    if (now && !was && since > 0.25f)
+                    // Без стика ту же кнопку жмут в меню и в разговоре.
+                    bool moving = Sq(i.LeftX) + Sq(i.LeftY) > 0.06f || r.Int("still") == 1;
+                    if (now && !was && since > 0.25f && moving)
                     {
                         (since, next, left) = (0, 0.02f, 4);
                         way = Math.Abs(i.LeftX) < 0.25f ? 0 : Math.Clamp(i.LeftX, -1, 1);

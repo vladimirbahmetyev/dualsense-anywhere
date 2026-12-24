@@ -320,6 +320,21 @@ public sealed class SoundTests : IDisposable
         m.Input(new());
         m.Hear(s.AsSpan(0, Rate * 2 * 2));
         Assert.Equal(0, m.Signal.LastStep.Gallop);
+
+        // Кнопку нажали не ради лошади: подсказка забывается, и слабый рисунок галопом не считается.
+        float Late(float quiet)
+        {
+            using var late = new SoundMonitor(connect: false) { Mount = PadButtons.Triangle };
+            late.Input(press);
+            late.Input(new());
+            for (float t = 0; t < quiet; t++) late.Hear(new float[Rate * 2]);
+            var weak = new float[Rate * 2 * 5];
+            foreach (var t in new[] { 1.5, 1.725, 2.1, 2.325, 2.925 }) Knock(weak, t); // две пары и один целый промежуток
+            late.Hear(weak);
+            return late.Signal.LastStep.Gallop;
+        }
+        Assert.InRange(Late(1), 0.55f, 0.65f);
+        Assert.Equal(0, Late(25));
     }
 
     [Fact]
@@ -478,6 +493,7 @@ public sealed class SoundTests : IDisposable
         Assert.True(Answer("sound-steps", walking, m => m.Signal.LastStep = new(1, 8, 1, 0, 0.6f)) > 0.3f);
         Assert.True(Answer("sound-hooves", walking, m => m.Signal.LastStep = new(1, 8, 1, 0, 0.6f)) > 0.3f);
         Assert.Equal(0, Answer("sound-hooves", walking, m => m.Signal.LastStep = new(1, 8, 1)));
+        Assert.Equal(0, Answer("sound-hooves", new(), m => m.Signal.LastStep = new(1, 8, 1, 0, 0.6f))); // стик отпущен: разговор
     }
 
     [Fact]
@@ -503,6 +519,10 @@ public sealed class SoundTests : IDisposable
         run.In = new InputState { LeftX = 1, Buttons = PadButtons.R1 };
         run.Voice.Render(l, r);
         Assert.True(r.Max(Math.Abs) > 0.3f && r.Max(Math.Abs) > 4 * l.Max(Math.Abs));
+        // Та же кнопка в разговоре, стик отпущен.
+        var press = new InputState { Buttons = PadButtons.R1 };
+        Assert.Equal(0, Answer("dash", press, _ => { }));
+        Assert.True(Answer("dash", press, _ => { }, new() { ["still"] = 1 }) > 0.3f);
     }
 
     [Fact]

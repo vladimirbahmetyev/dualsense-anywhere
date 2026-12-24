@@ -37,13 +37,18 @@ public sealed class SoundMonitor : IDisposable
     public bool Dripping => Rains && Drops >= 0.05f;
     /// <summary>Кнопка, которой садятся на лошадь и слезают. Задаёт эффект «Копыта».</summary>
     public volatile PadButtons Mount;
-    private volatile bool _riding;
+    private const float RideHint = 20;
+    /// <summary>
+    /// Сколько ещё секунд верить кнопке транспорта. Её жмут и по другим поводам, а мягкое правило с подсказкой находит галоп в речи.
+    /// Продлевает её только галоп, найденный строгим правилом.
+    /// </summary>
+    private volatile float _riding;
     private volatile float _onFoot; // сколько ещё секунд после спешивания не верить рисунку из памяти
 
     private float Gallop(SoundAnalyzer a)
     {
         if (_onFoot > 0) return 0;
-        return a.Gallop > 0 ? a.Gallop : _riding ? a.GallopHinted : 0;
+        return a.Gallop > 0 ? a.Gallop : _riding > 0 ? a.GallopHinted : 0;
     }
 
     private long _soundHit, _gameHit;
@@ -141,6 +146,7 @@ public sealed class SoundMonitor : IDisposable
             Signal.Pan += (f.Pan - Signal.Pan) * 0.1f;
             if (a.Step > 0) Signal.LastStep = new(Signal.LastStep.Seq + 1, a.Step, a.StepRhythm, a.StepTime, Gallop(a));
             _onFoot = Math.Max(0, _onFoot - SoundAnalyzer.FrameSeconds);
+            _riding = _riding > 0 && _onFoot <= 0 && a.Step > 0 && a.Gallop > 0 ? RideHint : Math.Max(0, _riding - SoundAnalyzer.FrameSeconds);
             if (f.Onset) Signal.LastOnset = new(Signal.LastOnset.Seq + 1, f.Strength, f.Bright, f.Pan, a.Shares);
             if (_matcher.Next(a.Contrast, Needed) is var (e, score)) Signal.Fire(e.Name, score, e.Reaction, e.Strength, e.Button);
         });
@@ -163,8 +169,8 @@ public sealed class SoundMonitor : IDisposable
         if (Mount != 0 && i.Buttons.HasFlag(Mount) && !_lastButtons.HasFlag(Mount))
         {
             // Одна и та же кнопка сажает и ссаживает. Если копыта слышны, значит герой уже верхом.
-            bool mounted = _riding || Signal.LastStep.Gallop > 0;
-            (_riding, _onFoot) = (!mounted, mounted ? 3 : 0);
+            bool mounted = _riding > 0 || Signal.LastStep.Gallop > 0;
+            (_riding, _onFoot) = mounted ? (0, 3) : (RideHint, 0);
         }
         _lastButtons = i.Buttons;
         recorder?.Input(i);
