@@ -325,18 +325,27 @@ public sealed class SoundTests : IDisposable
     [Fact]
     public void Rain_is_heard_under_music_and_ends()
     {
-        // 8 с музыки с шагами, 10 с того же под дождём, 8 с снова без него.
+        // 8 с музыки с шагами, 10 с того же под дождём, 8 с снова без него. Тихий ровный шум есть всегда и дождём не считается.
         var s = new float[Rate * 2 * 26];
         Music(s, 0.05);
         for (double t = 0.5; t < 25.5; t += 0.37) Knock(s, t);
         var rng = new Random(2);
-        for (int i = Rate * 2 * 8; i < Rate * 2 * 18; i++) s[i] += (rng.NextSingle() - 0.5f) * 0.01f;
+        // Как у настоящего дождя: до 8 кГц шорох ровный, выше слабеет.
+        var soft = new[] { 0, 1 }.Select(_ => NAudio.Dsp.BiQuadFilter.LowPassFilter(Rate, 10500, 0.7f)).ToArray();
+        float dry = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (i % 2 == 1) { s[i] += s[i - 1] - dry; continue; } // оба канала одинаковы
+            dry = s[i];
+            float drop = soft[1].Transform(soft[0].Transform(rng.NextSingle() - 0.5f));
+            s[i] += (rng.NextSingle() - 0.5f) * 0.0006f + (i > Rate * 2 * 8 && i < Rate * 2 * 18 ? drop * 0.03f : 0);
+        }
         var a = new SoundAnalyzer();
         var rain = new List<float>();
         a.Process(s, _ => rain.Add(a.Rain));
         float[] Between(float from, float to) => rain.Where((_, i) => i * SoundAnalyzer.FrameSeconds is var t && t > from && t < to).ToArray();
         Assert.All(Between(0, 8), v => Assert.Equal(0, v));
-        Assert.All(Between(12, 18), v => Assert.InRange(v, 0.3f, 1));
+        Assert.All(Between(14, 18), v => Assert.InRange(v, 0.3f, 1));
         Assert.All(Between(22, 26), v => Assert.Equal(0, v));
     }
 
@@ -346,7 +355,7 @@ public sealed class SoundTests : IDisposable
         static float Feel(float rain)
         {
             using var m = new SoundMonitor(connect: false);
-            m.Signal.Rain = rain;
+            (m.Signal.Rain, m.Signal.RainLoud) = (rain, -76);
             var def = Catalog.Find("sound-rain")!;
             var run = new Run(def, "R2") { Sound = m };
             run.Step = def.Start(run);
@@ -382,11 +391,12 @@ public sealed class SoundTests : IDisposable
     }
 
     /// <summary>Сила толчка от эффекта после одного звука.</summary>
-    private static float Answer(string id, InputState input, Action<SoundMonitor> sound)
+    private static float Answer(string id, InputState input, Action<SoundMonitor> sound, Dictionary<string, float>? values = null)
     {
         using var m = new SoundMonitor(connect: false);
         var def = Catalog.Find(id)!;
         var run = new Run(def, "R2") { Sound = m, In = input };
+        run.Set(values ?? []);
         run.Step = def.Start(run);
         float[] l = new float[4800], r = new float[4800];
         run.Voice!.Render(new float[48000], new float[48000]);
@@ -447,6 +457,17 @@ public sealed class SoundTests : IDisposable
         m.Hear(s);
         Assert.Equal(1, m.Signal.LastMatch.Seq);
         Assert.Equal("Звон", m.Signal.LastMatch.Name);
+    }
+
+    [Fact]
+    public void Steps_are_silent_while_drops_fall()
+    {
+        var walking = new InputState { LeftY = 1 };
+        static void Step(SoundMonitor m, bool on, float drops) => (m.Rains, m.Drops, m.Signal.LastStep) = (on, drops, new(1, 8, 1));
+        Assert.Equal(0, Answer("sound-steps", walking, m => Step(m, true, 0.5f)));
+        Assert.True(Answer("sound-steps", walking, m => Step(m, true, 0)) > 0.3f);
+        Assert.True(Answer("sound-steps", walking, m => Step(m, false, 0.5f)) > 0.3f); // «Дождь в игре» выключен
+        Assert.True(Answer("sound-steps", walking, m => Step(m, true, 0.5f), new() { ["rain"] = 1 }) > 0.3f);
     }
 
     [Fact]

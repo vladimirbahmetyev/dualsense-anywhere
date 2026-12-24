@@ -43,6 +43,8 @@ public sealed class SoundSignal
     public volatile float Voice;
     /// <summary>Сила дождя 0-1, 0 когда его нет.</summary>
     public volatile float Rain;
+    /// <summary>Насколько громок шорох дождя относительно игры, в децибелах.</summary>
+    public volatile float RainLoud;
     /// <summary>1 сразу после резкого удара и плавно до 0. Слоги до удара не дотягивают, даже громкие.</summary>
     public volatile float Impact;
     /// <param name="Time">Время по часам звука, в секундах.</param>
@@ -127,6 +129,7 @@ public sealed class SoundAnalyzer
     private float[] _rise = new float[Equalizer.Count];
     private readonly RainDetector _rain = new(Bin);
     public float Rain => _rain.Level;
+    public RainDetector RainInfo => _rain;
     private readonly VoiceDetector _voice = new();
     private readonly StepDetector _steps = new();
     /// <summary>Самый заметный шаг за кадр или 0.</summary>
@@ -200,7 +203,7 @@ public sealed class SoundAnalyzer
         {
             var p = _a[i]; var n = _a[Fft - i];
             return (p.X * p.X + p.Y * p.Y + n.X * n.X + n.Y * n.Y) / 4;
-        });
+        }, _reference);
 
         float Power(int from, int to)
         {

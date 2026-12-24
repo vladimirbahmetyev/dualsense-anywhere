@@ -30,6 +30,11 @@ public sealed class SoundMonitor : IDisposable
     public volatile bool Wanted;
     /// <summary>Включён эффект «Копыта»: тогда «Шаги» молчат, пока слышен галоп.</summary>
     public volatile bool Hooves;
+    /// <summary>Включён эффект «Дождь в игре» и сила его капель прямо сейчас.</summary>
+    public volatile bool Rains;
+    public volatile float Drops;
+    /// <summary>По геймпаду идут капли: «Шаги» на них похожи и могут уступить.</summary>
+    public bool Dripping => Rains && Drops >= 0.05f;
     /// <summary>Кнопка, которой садятся на лошадь и слезают. Задаёт эффект «Копыта».</summary>
     public volatile PadButtons Mount;
     private volatile bool _riding;
@@ -127,6 +132,9 @@ public sealed class SoundMonitor : IDisposable
             Signal.BassSlow = a.BassSlow;
             Signal.Level = a.Level;
             Signal.Voice = a.Voice;
+            Signal.RainLoud = a.RainInfo.Loud;
+            if (a.Rain > 0 != Signal.Rain > 0 && _timer != null)
+                Log.Write(FormattableString.Invariant($"Дождь {(a.Rain > 0 ? "начался" : "кончился")}: громкость {a.RainInfo.Loud:f0} дБ, ровность {a.RainInfo.Flat:f2}, к средним {a.RainInfo.Ratio:f0} дБ, голос {a.Voice:f1}"));
             Signal.Rain = a.Rain;
             Signal.Impact = Math.Max(Signal.Impact * 0.965f, f.Onset ? SoundSignal.Sharpness(f.Strength) : 0);
             (Signal.Bands, Signal.Steady) = (a.Eq, a.EqSteady);

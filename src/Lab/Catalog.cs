@@ -543,7 +543,8 @@ public static class Catalog
              Level("rhythm", "Держать ритм", 0.6f, "любой стук", "только ровные шаги", hint: "Ослабляет стуки не в ритм. Первые два шага из-за этого слабее."),
              Level("tone", "Характер", 0.3f, "мягкий", "звонкий", hint: "Мягкий толкает в ладони, звонкий цокает."),
              new("lead", "Опережение", 0, 80, 15, 5, "мс", Low: "по звуку", High: "заранее", Hint: "Когда ритм пойман, толчок приходит раньше на это время и не отстаёт от шага."),
-             Choice("when", "Когда", 0, "Только пока веду левый стик", "Всегда")],
+             Choice("when", "Когда", 0, "Только пока веду левый стик", "Всегда"),
+             Choice("rain", "Под дождём", 0, "Молчать, пока идут капли", "Работать как обычно")],
             r =>
             {
                 int seen = r.Sound.Signal.LastStep.Seq;
@@ -552,7 +553,7 @@ public static class Catalog
                 var ahead = new StepPredictor();
                 void Knock(GrainVoice g, float p)
                 {
-                    if (r.Sound.Struck) return;
+                    if (r.Sound.Struck || r.Sound.Dripping && r.Int("rain") == 0) return;
                     foot = -foot;
                     g.Hit(60 + 110 * r["tone"], p, 28 - 16 * r["tone"], foot * 0.5f);
                     if (r["tone"] > 0.05f) g.Tap(260, p * r["tone"], 2, foot * 0.5f);
@@ -654,16 +655,19 @@ public static class Catalog
                 return () => { };
             }) { Hears = true },
         new("sound-rain", Kind.Haptic, Sound, "Дождь в игре", "Мелкие капли по всему геймпаду, пока в игре идёт дождь.",
-            "Программа узнаёт дождь по ровному шороху на высоких частотах и включает капли сама. На это уходит около трёх секунд, и столько же капли ещё идут после дождя. Водопад и сильный ветер могут сойти за дождь.",
-            [Power(0.3f), new("rate", "Капель в секунду", 3, 60, 22, 1, Low: "редкие", High: "ливень"),
+            "Программа узнаёт дождь по ровному шороху на высоких частотах и включает капли сама. На это уходит около пяти секунд, и пару секунд капли ещё идут после дождя. «Шаги» в это время молчат, это меняется в их настройках. Водопад и сильный ветер могут сойти за дождь.",
+            [Power(0.3f), Level("sense", "Чуткость", 0.5f, "только явный дождь", "и тихий", hint: "Если капли идут без дождя, опусти. Если дождь не замечен, подними."),
+             new("rate", "Капель в секунду", 3, 60, 22, 1, Low: "редкие", High: "ливень"),
              Level("size", "Разные капли", 0.6f, "одинаковые", "от мелких до крупных", hint: "Крупные капли редкие и чуть глуше.")],
             r =>
             {
                 float level = 0;
                 r.Voice = new GrainVoice((g, dt) =>
                 {
-                    float target = r.Sound.Signal.Rain;
+                    // Посередине порог ровно между дождём и обычным фоном из записи.
+                    float target = r.Sound.Signal.RainLoud >= -81 + 10 * (0.5f - r["sense"]) ? r.Sound.Signal.Rain : 0;
                     level += (target - level) * dt / (target > level ? 1.5f : 0.7f);
+                    r.Sound.Drops = level;
                     if (level < 0.05f || r.Sound.Struck || !Chance(g.Rng, r["rate"] * level, dt)) return;
                     float big = MathF.Pow((float)g.Rng.NextDouble(), 4) * r["size"]; // крупных мало
                     g.Tap(N(g.Rng, 280, 380) - 120 * big, r["power"] * (0.35f + 0.65f * big) * N(g.Rng, 0.7f, 1), 2, N(g.Rng, -1, 1));

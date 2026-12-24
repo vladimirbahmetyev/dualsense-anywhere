@@ -233,6 +233,7 @@ public sealed class Engine : IDisposable
                 if (_runs.RemoveAll(r => r.Finished) > 0) _voicesChanged = true;
                 Sound.Wanted = _runs.Any(r => r.Def.Hears);
                 Sound.Hooves = _runs.Any(r => r.Def.Id == "sound-hooves");
+                Sound.Rains = _runs.Any(r => r.Def.Id == "sound-rain");
                 if (_voicesChanged) voices = _runs.Where(r => r.Voice != null).Select(r => r.Voice!).ToArray();
                 // Вибрация от игры. Точную хаптику она не перебивает: моторы одни и те же.
                 if ((Pad.RumbleLeft | Pad.RumbleRight) != 0 && !(Haptics.Available && _runs.Any(r => r.Uses.Contains("haptics"))))

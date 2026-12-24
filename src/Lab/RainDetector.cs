@@ -15,6 +15,7 @@ public sealed class RainDetector
     private readonly Queue<(float[] Spectrum, float High, float Low)> _blocks = [];
     private int _at;
     private bool _on;
+    private int _streak;
     private float _floor, _unsure; // громкость шороха, пока идёт дождь, и сколько секунд он ничем не подтверждён
 
     /// <summary>0, если дождя нет, иначе его сила до 1.</summary>
@@ -23,6 +24,12 @@ public sealed class RainDetector
     /// <summary>Насколько шорох тише средних частот и насколько он гуляет за три секунды, в децибелах.</summary>
     public float Ratio { get; private set; }
     public float Spread { get; private set; }
+    /// <summary>
+    /// Громкость шороха относительно громкости игры, в децибелах. Дождь около -76, фоновый шум игры без дождя от -87 до -95.
+    /// Этот шум к тому же ровнее дождя: 0,82-0,89 против 0,54-0,68.
+    /// </summary>
+    public float Loud { get; private set; }
+    public const float Quietest = -86;
 
     public RainDetector(Func<float, int> bin)
     {
@@ -31,7 +38,8 @@ public sealed class RainDetector
     }
 
     /// <summary>Один кадр. power возвращает энергию отсчёта спектра.</summary>
-    public void Next(Func<int, float> power)
+    /// <param name="reference">Громкость игры.</param>
+    public void Next(Func<int, float> power, float reference)
     {
         var s = _spectra[_at];
         float high = 0, low = 0;
@@ -40,10 +48,10 @@ public sealed class RainDetector
         (_high[_at], _low[_at]) = (high / (_to - _from), low / (_lowTo - _lowFrom));
         if (++_at < Frames) return;
         _at = 0;
-        Block();
+        Block(20 * MathF.Log10(reference));
     }
 
-    private void Block()
+    private void Block(float reference)
     {
         for (int i = 0; i < Frames; i++) _order[i] = i;
         Array.Sort(_order, (a, b) => _high[a].CompareTo(_high[b]));
@@ -72,9 +80,11 @@ public sealed class RainDetector
         Flat = (float)(Math.Exp(log) / sum);
         Ratio = level - calm.Min(b => b.Low);
         Spread = calm[^1].High - calm[0].High;
-        bool sure = level > -115 && Flat > 0.52f && Ratio > -25 && Spread < 5; // почти тишина тоже бывает ровной
-        if (sure)
+        bool sure = level - reference > Quietest && Flat is > 0.49f and < 0.75f && Ratio > -25 && Spread < 5;
+        _streak = sure ? _streak + 1 : 0;
+        if (sure && (_on || _streak >= 4)) // ещё две секунды сверху: лучше позже, чем зря
         {
+            Loud = level - reference;
             _floor = _on ? _floor + (level - _floor) * 0.2f : level;
             (_on, _unsure) = (true, 0);
         }
