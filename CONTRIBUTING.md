@@ -14,6 +14,8 @@
 | [src/Lab/PhoneAccess.cs](src/Lab/PhoneAccess.cs), [Firewall.cs](src/Lab/Firewall.cs), [QrCode.cs](src/Lab/QrCode.cs) | the panel on a phone: second server, secret link, firewall rule |
 | [src/Lab/Tray.cs](src/Lab/Tray.cs), [TrayMenu.cs](src/Lab/TrayMenu.cs), [Installer.cs](src/Lab/Installer.cs), [Setup.cs](src/Lab/Setup.cs) | tray icon, install and uninstall |
 | [tests/Tests/](tests/Tests/) | xUnit tests, no controller needed |
+| [tools/sound/](tools/sound/) | console tool for sound detection: vibration history, live numbers, replay of a recording |
+| [.claude/skills/](.claude/skills/) | Claude Code skills: add a game, debug sound detection |
 
 ## Build
 
