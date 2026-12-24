@@ -107,6 +107,8 @@ public sealed class Engine : IDisposable
     public VirtualPad Pad { get; } = new();
     public Mapper Mapper { get; } = new();
     public SoundMonitor Sound { get; }
+    /// <summary>Какой эффект сейчас вибрирует и что вибрировало недавно.</summary>
+    public FeltLog Felt { get; } = new();
     public OutputState Output { get; private set; } = new();
 
     /// <param name="connect">false = не трогать геймпад и звук, для тестов.</param>
@@ -235,6 +237,7 @@ public sealed class Engine : IDisposable
             var frame = new Frame();
             bool force, any;
             HapticVoice[]? voices = null;
+            Felt.Tick(now);
             lock (_lock)
             {
                 foreach (var r in _runs)
@@ -244,11 +247,11 @@ public sealed class Engine : IDisposable
                     r.GameRight = Pad.RumbleRight / 255f;
                     r.F = frame;
                     r.Dt = dt;
-                    r.Step();
+                    Watch(r, r.Step);
                     r.T += dt;
                     if (r.Voice is { Done: true }) r.Finished = true;
                 }
-                foreach (var r in _runs) r.Late?.Invoke();
+                foreach (var r in _runs) if (r.Late != null) Watch(r, r.Late);
                 if (_runs.RemoveAll(r => r.Finished) > 0) _voicesChanged = true;
                 Sound.Wanted = _runs.Any(r => r.Def.Hears);
                 Sound.Hooves = _runs.Any(r => r.Def.Id == "sound-hooves");
@@ -256,7 +259,10 @@ public sealed class Engine : IDisposable
                 if (_voicesChanged) voices = _runs.Where(r => r.Voice != null).Select(r => r.Voice!).ToArray();
                 // Вибрация от игры. Точную хаптику она не перебивает: моторы одни и те же.
                 if ((Pad.RumbleLeft | Pad.RumbleRight) != 0 && !(Haptics.Available && _runs.Any(r => r.Uses.Contains("haptics"))))
+                {
                     frame.Motors(Math.Max(frame.MotorLeft, Pad.RumbleLeft / 255f), Math.Max(frame.MotorRight, Pad.RumbleRight / 255f));
+                    Felt.Add("game", "", Math.Max(Pad.RumbleLeft, Pad.RumbleRight) / 255f);
+                }
                 force = _force;
                 any = _runs.Count > 0;
                 _force = _voicesChanged = false;
@@ -283,6 +289,18 @@ public sealed class Engine : IDisposable
         Device.Send(new OutputState { RumbleMode = true });
         Device.Send(new OutputState());
         timeEndPeriod(1);
+    }
+
+    /// <summary>Выполняет шаг эффекта и смотрит, что он сам добавил в кадр: моторы, дрожь курков, волну.</summary>
+    private void Watch(Run r, Action step)
+    {
+        var f = r.F;
+        var (left, right, l2, r2) = (f.MotorLeft, f.MotorRight, f.L2, f.R2);
+        step();
+        if (f.MotorLeft != left || f.MotorRight != right) Felt.Add(r.Def.Id, "", Math.Max(f.MotorLeft, f.MotorRight));
+        if (!ReferenceEquals(f.L2, l2)) Felt.Add(r.Def.Id, "L2", FeltLog.Buzz(f.L2, r.In.L2));
+        if (!ReferenceEquals(f.R2, r2)) Felt.Add(r.Def.Id, "R2", FeltLog.Buzz(f.R2, r.In.R2));
+        if (r.Voice != null) Felt.Add(r.Def.Id, "", r.Voice.TakePeak());
     }
 
     public void Dispose()

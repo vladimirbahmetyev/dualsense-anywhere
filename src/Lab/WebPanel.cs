@@ -118,6 +118,7 @@ public static class WebPanel
                             seconds = engine.Sound.Recorder?.Seconds, marks = engine.Sound.Recorder?.Marks,
                         },
                         active = engine.Snapshot(),
+                        felt = new { now = engine.Felt.Levels(), log = engine.Felt.Events() },
                         profiles = profiles.State(),
                     };
                     await http.Response.WriteAsync("data: " + JsonSerializer.Serialize(state, json) + "\n\n", stop.Token);

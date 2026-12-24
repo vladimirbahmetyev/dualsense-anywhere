@@ -12,6 +12,32 @@ public abstract class HapticVoice
     public volatile bool Done;
     /// <summary>Прибавляет свой сигнал к буферам, значения примерно от -1 до 1.</summary>
     public abstract void Render(Span<float> left, Span<float> right);
+
+    private float _peak;
+    /// <summary>Наибольшая громкость с прошлого вызова: видно, какая волна сейчас звучит.</summary>
+    public float TakePeak() => Interlocked.Exchange(ref _peak, 0);
+
+    /// <summary>Складывает волны и запоминает громкость каждой. one это рабочий буфер вдвое длиннее left.</summary>
+    public static void Mix(ReadOnlySpan<HapticVoice> voices, Span<float> left, Span<float> right, Span<float> one)
+    {
+        var l = one[..left.Length];
+        var r = one.Slice(left.Length, left.Length);
+        foreach (var v in voices)
+        {
+            if (v.Done) continue;
+            l.Clear();
+            r.Clear();
+            v.Render(l, r);
+            float peak = 0;
+            for (int i = 0; i < l.Length; i++)
+            {
+                left[i] += l[i];
+                right[i] += r[i];
+                peak = MathF.Max(peak, MathF.Max(MathF.Abs(l[i]), MathF.Abs(r[i])));
+            }
+            if (peak > Volatile.Read(ref v._peak)) Volatile.Write(ref v._peak, peak);
+        }
+    }
 }
 
 /// <summary>
@@ -30,7 +56,7 @@ public sealed class HapticsPlayer : IWaveProvider, IDisposable
     private long _lastRead;
     private MMDevice? _device;
     private WasapiOut? _out;
-    private float[] _left = [], _right = [];
+    private float[] _left = [], _right = [], _one = [];
 
     public WaveFormat WaveFormat { get; private set; } = WaveFormat.CreateIeeeFloatWaveFormat(HapticVoice.SampleRate, 4);
     public bool Available { get; private set; }
@@ -138,12 +164,12 @@ public sealed class HapticsPlayer : IWaveProvider, IDisposable
         }
         if (frames == 0) return 0;
         frames = FramesToWrite(frames, _buffer, Struggling());
-        if (_left.Length < frames) { _left = new float[frames]; _right = new float[frames]; }
+        if (_left.Length < frames) { _left = new float[frames]; _right = new float[frames]; _one = new float[frames * 2]; }
         var l = _left.AsSpan(0, frames);
         var r = _right.AsSpan(0, frames);
         l.Clear();
         r.Clear();
-        foreach (var v in _voices) if (!v.Done) v.Render(l, r);
+        HapticVoice.Mix(_voices, l, r, _one);
 
         var output = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(buffer.AsSpan(offset, frames * channels * 4));
         output.Clear();

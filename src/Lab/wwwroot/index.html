@@ -137,6 +137,10 @@ aside h3:first-child { margin-top: 0; }
 .wide { grid-template-columns: 200px 1fr; }
 .bar { height: 10px; background: var(--track); border-radius: 3px; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+.link { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; } .link:hover { color: var(--accent); }
+#flog { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#flog th { text-align: left; font-weight: 400; color: var(--muted); } #flog th, #flog td { padding: 6px 14px; }
+#flog td { border-top: 1px solid var(--line); } #flog .now td { color: var(--accent); }
 .leds { display: flex; align-items: center; gap: 7px; }
 #light { flex: 1; height: 14px; border-radius: 3px; border: 1px solid var(--line); }
 .led { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--muted); }
@@ -166,6 +170,7 @@ code { font: 13px/1.5 Consolas, monospace; word-break: break-word; }
   <button role="tab" data-tab="library">Библиотека эффектов</button>
   <button role="tab" data-tab="light">Свет</button>
   <button role="tab" data-tab="phone" id="nphone">Телефон</button>
+  <button role="tab" data-tab="debug">Что вибрирует</button>
 </div>
 <main>
   <nav id="nav" aria-label="Части раздела"></nav>
@@ -258,6 +263,19 @@ code { font: 13px/1.5 Consolas, monospace; word-break: break-word; }
       <p class="note">Всё, что умеет DualSense. Включи эффект, чтобы почувствовать, а понравившийся сохрани в профиль игры.</p>
     </div>
     <div class="page" data-page="light" hidden></div>
+    <div class="page" data-page="debug" hidden>
+    <section id="feltnow">
+      <h2>Прямо сейчас</h2>
+      <p class="note">Полоска растёт у того эффекта, который сейчас вибрирует. Нажми на название, чтобы открыть его настройки.</p>
+      <div class="list" id="fnow" style="padding:10px 14px"></div>
+    </section>
+    <section id="feltlog">
+      <h2>История</h2>
+      <p class="note">Почувствовал лишнюю вибрацию, посмотри, кто был последним. Частые толчки, например шаги, идут одной строкой. Игру можно не сворачивать: история копится и при закрытой странице.</p>
+      <div class="list scroll"><table id="flog"><thead><tr><th>Время</th><th>Эффект</th><th>Сила</th><th>Длилась</th></tr></thead><tbody></tbody></table></div>
+      <div class="row"><button class="btn" id="fpause" aria-pressed="false">Остановить список</button><button class="btn" id="fclear">Очистить</button></div>
+    </section>
+    </div>
     <div class="page" data-page="phone" hidden>
     <section id="phone">
       <h2>Телефон</h2>
@@ -931,6 +949,43 @@ function goTo(id) {
   f.root.scrollIntoView({ block: 'center' });
 }
 
+// ── Что вибрирует ──
+let feltKey = '', feltPaused = false, feltFrom = 0, feltLast = 0;
+const feltBars = new Map();
+const feltName = (id, side) => id === 'game' ? 'Вибрация от игры' : (fx.get(id)?.def.name || id) + (side ? `, курок ${side}` : '');
+const feltLink = (id, side) => {
+  if (!fx.has(id)) return el('span', '', feltName(id, side));
+  const b = el('button', 'link', feltName(id, side)); b.onclick = () => goTo(id); return b;
+};
+function renderFelt(s) {
+  // Полоски есть у всех включённых эффектов, а не только у вибрирующих, чтобы строки не прыгали.
+  const level = new Map(s.felt.now.map(f => [f.id + '|' + f.side, f]));
+  const rows = [['game', ''], ...s.active.filter(a => !['Trigger', 'Light'].includes(fx.get(a.id)?.def.kind)).map(a => [a.id, '']), ...s.felt.now.map(f => [f.id, f.side])];
+  const keys = new Set(rows.map(r => r.join('|')));
+  for (const [k, r] of feltBars) if (!keys.has(k)) { r.row.remove(); feltBars.delete(k); }
+  for (const [id, side] of rows) {
+    const k = id + '|' + side;
+    if (feltBars.has(k)) continue;
+    const row = el('div', 'meter wide'), bar = el('div', 'bar'), fill = el('i');
+    bar.append(fill); row.append(feltLink(id, side), bar); $('fnow').append(row);
+    feltBars.set(k, { row, fill });
+  }
+  for (const [k, r] of feltBars) r.fill.style.width = (level.get(k)?.level || 0) * 100 + '%';
+
+  if (feltPaused) return;
+  feltLast = s.felt.log[0]?.seq || 0;
+  if (feltFrom > feltLast) feltFrom = 0; // программу перезапустили, счёт начался заново
+  const log = s.felt.log.filter(e => e.seq > feltFrom), key = JSON.stringify(log);
+  if (key === feltKey) return;
+  feltKey = key;
+  $('flog').tBodies[0].replaceChildren(...(log.length ? log.map(e => {
+    const tr = el('tr', e.now ? 'now' : ''), name = el('td');
+    name.append(feltLink(e.id, e.side));
+    const long = e.now ? 'идёт' : e.seconds < 0.15 ? 'один толчок' : e.seconds.toLocaleString('ru') + ' с';
+    tr.append(el('td', '', e.at), name, el('td', '', Math.max(1, Math.round(e.peak * 100)) + ' %'), el('td', '', long)); return tr;
+  }) : [(() => { const tr = el('tr'), td = el('td', 'small', 'Пока ничего не вибрировало.'); td.colSpan = 4; tr.append(td); return tr; })()]));
+}
+
 let activeKey = null, hapticNote;
 function render(s, l2, r2) {
   $('status').textContent = s.status;
@@ -950,6 +1005,7 @@ function render(s, l2, r2) {
 
   renderProfiles(s.profiles);
   renderSound(s.sound);
+  renderFelt(s);
   for (const [id, { g }] of spots) g.classList.toggle('live', s.controls.includes(id));
   $('pstatus').textContent = s.pad.status;
   $('phint').textContent = PADS.find(p => p[0] === s.pad.type)[2];
@@ -1007,6 +1063,11 @@ function render(s, l2, r2) {
   $('srecord').onclick = () => post('sound/record', { on: $('srecord').textContent !== 'Остановить' });
   $('smark').onclick = () => post('sound/mark', {});
   $('sfolder').onclick = () => post('sound/open', {});
+  $('fclear').onclick = () => { feltFrom = feltLast; feltKey = ''; };
+  $('fpause').onclick = () => {
+    feltPaused = !feltPaused;
+    $('fpause').textContent = feltPaused ? 'Продолжить' : 'Остановить список'; $('fpause').setAttribute('aria-pressed', String(feltPaused));
+  };
   $('gfolder').onclick = () => post('games/folder', {});
   $('pauto').onchange = e => post('profiles/auto', { on: e.target.checked });
   $('ptoggle').onclick = async () => {

@@ -75,6 +75,7 @@ The other tabs:
 | **Библиотека эффектов** (effect library) | What the controller can do: trigger modes and presets, rumble, four-point localized vibration, precise haptics, scenes. Over 50 effects to turn on and tune |
 | **Свет** (lights) | The light bar and player LEDs |
 | **Телефон** (phone) | Opens the panel on a phone in the same home network |
+| **Что вибрирует** (what vibrates) | A live bar for every active effect and a history of the last 40 vibrations: when, which effect, how strong, how long. Helps to find the one that fires for no reason |
 
 The right column shows the live state: force per trigger zone, finger position, motors, lights and
 the exact bytes sent to the controller.
