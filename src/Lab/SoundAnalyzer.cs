@@ -41,11 +41,14 @@ public sealed class SoundSignal
     public volatile float BassLeft, BassRight, BassSlow, Level, Pan;
     /// <summary>Насколько похоже, что сейчас говорят или поют, 0-1.</summary>
     public volatile float Voice;
+    /// <summary>Сила дождя 0-1, 0 когда его нет.</summary>
+    public volatile float Rain;
     /// <summary>1 сразу после резкого удара и плавно до 0. Слоги до удара не дотягивают, даже громкие.</summary>
     public volatile float Impact;
     /// <param name="Time">Время по часам звука, в секундах.</param>
+    /// <param name="Gallop">Длина рисунка копыт в секундах или 0, если это не галоп.</param>
     /// <param name="Rhythm">Насколько ровно он встал в ритм предыдущих, 0-1.</param>
-    public sealed record Step(int Seq, float Excess, float Rhythm, double Time = 0);
+    public sealed record Step(int Seq, float Excess, float Rhythm, double Time = 0, float Gallop = 0);
     /// <summary>Последний звук, похожий на шаг, и во сколько раз он выделился. Слабые тоже сюда попадают, порог выбирает эффект.</summary>
     public volatile Step LastStep = new(0, 0, 0);
     /// <summary>Громкость полос эквалайзера 0-1 и её ровная часть. Массивы не меняются, каждый кадр приходит новый.</summary>
@@ -59,7 +62,7 @@ public sealed class SoundSignal
 
     public void Quiet()
     {
-        BassLeft = BassRight = BassSlow = Level = Pan = Voice = Impact = 0;
+        BassLeft = BassRight = BassSlow = Level = Pan = Voice = Impact = Rain = 0;
         (Bands, Steady) = (new float[Equalizer.Count], new float[Equalizer.Count]);
     }
     public void Fire(string name, float score, Reaction reaction, float strength, string button) =>
@@ -122,12 +125,18 @@ public sealed class SoundAnalyzer
     /// <summary>Доли полос в последнем начале звука.</summary>
     public float[] Shares { get; private set; } = new float[Equalizer.Count];
     private float[] _rise = new float[Equalizer.Count];
+    private readonly RainDetector _rain = new(Bin);
+    public float Rain => _rain.Level;
     private readonly VoiceDetector _voice = new();
     private readonly StepDetector _steps = new();
     /// <summary>Самый заметный шаг за кадр или 0.</summary>
     public float Step { get; private set; }
     public float StepRhythm { get; private set; }
     private readonly StepRhythm _rhythm = new();
+    private readonly GallopDetector _gallop = new(), _hinted = new(hinted: true);
+    /// <summary>Длина рисунка копыт или 0. Hinted это мягкое правило: ему верят, только если нажата кнопка транспорта.</summary>
+    public float Gallop { get; private set; }
+    public float GallopHinted { get; private set; }
     /// <summary>Время этого шага по часам звука.</summary>
     public double StepTime { get; private set; }
     private long _samples;
@@ -154,6 +163,7 @@ public sealed class SoundAnalyzer
             if (++_fill < Hop) continue;
             _fill = 0;
             if (Step > 0) StepRhythm = _rhythm.Next((float)StepTime);
+            if (Step > 0) (Gallop, GallopHinted) = (_gallop.Next((float)StepTime, Step), _hinted.Next((float)StepTime, Step));
             onFrame(Analyze());
             Step = 0;
             Array.Copy(_left, Hop, _left, 0, Fft - Hop);
@@ -185,6 +195,12 @@ public sealed class SoundAnalyzer
         // Стерео одним преобразованием: левый канал в вещественной части, правый в мнимой. Для суммы энергий этого хватает.
         for (int i = 0; i < Fft; i++) { _a[i].X = _left[i] * Window[i]; _a[i].Y = _right[i] * Window[i]; }
         FastFourierTransform.FFT(true, 10, _a);
+
+        _rain.Next(i =>
+        {
+            var p = _a[i]; var n = _a[Fft - i];
+            return (p.X * p.X + p.Y * p.Y + n.X * n.X + n.Y * n.Y) / 4;
+        });
 
         float Power(int from, int to)
         {

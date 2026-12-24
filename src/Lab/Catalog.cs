@@ -474,6 +474,8 @@ public static class Catalog
                     new GrainVoice((g, dt) =>
                     {
                         if (!detector.Next(r.GameLeft, r.GameRight, dt, out float s, out bool even)) return;
+                        if (r.Sound.SinceSoundHit < 90) return; // этот удар уже отыгран по звуку
+                        r.Sound.GameHit();
                         if (even) { g.Tap(300, r["ring"] * (0.4f + 0.6f * s), 24, 0); return; }
                         g.Hit(105 - 50 * s, r["punch"] * s, 12 + 35 * s, 0);
                         g.Tap(240, r["punch"] * s * 0.5f, 2, 0);
@@ -536,7 +538,7 @@ public static class Catalog
                 };
             }) { Hears = true },
         new("sound-steps", Kind.Haptic, Sound, "Шаги", "Находит шаги под музыкой и речью и отдаёт их в ладони по очереди: левая, правая.",
-            "Шаги тише музыки, поэтому эквалайзер их теряет. Этот эффект ищет не громкость, а короткий стук по центру, который повторяется в ровном ритме. Копыта тоже подходят. Можно включить вместе с эквалайзером и «Чёткими ударами».",
+            "Шаги тише музыки, поэтому эквалайзер их теряет. Этот эффект ищет не громкость, а короткий стук по центру, который повторяется в ровном ритме. Можно включить вместе с эквалайзером и «Чёткими ударами».",
             [Power(0.7f), Level("sense", "Чуткость", 0.75f, "только явные", "самые тихие", hint: "Если шаги пропадают, подними. Если стучит лишнее, опусти."),
              Level("rhythm", "Держать ритм", 0.6f, "любой стук", "только ровные шаги", hint: "Ослабляет стуки не в ритм. Первые два шага из-за этого слабее."),
              Level("tone", "Характер", 0.3f, "мягкий", "звонкий", hint: "Мягкий толкает в ладони, звонкий цокает."),
@@ -550,6 +552,7 @@ public static class Catalog
                 var ahead = new StepPredictor();
                 void Knock(GrainVoice g, float p)
                 {
+                    if (r.Sound.Struck) return;
                     foot = -foot;
                     g.Hit(60 + 110 * r["tone"], p, 28 - 16 * r["tone"], foot * 0.5f);
                     if (r["tone"] > 0.05f) g.Tap(260, p * r["tone"], 2, foot * 0.5f);
@@ -566,6 +569,7 @@ public static class Catalog
                     seen = s.Seq;
                     // После отпускания стика герой ещё успевает сделать шаг.
                     if (gated && moving > 0.4f) return;
+                    if (s.Gallop > 0 && r.Sound.Hooves) { ahead.Stop(); return; } // герой верхом, отвечают «Копыта»
                     float least = StepRules.Strictest + (StepRules.Weakest - StepRules.Strictest) * r["sense"];
                     if (s.Excess < least) return;
                     float p = r["power"] * (0.7f + 0.3f * Math.Min(1, (s.Excess - least) / 5)) * (1 - r["rhythm"] * (1 - s.Rhythm));
@@ -575,11 +579,129 @@ public static class Catalog
                 });
                 return () => { };
             }) { Hears = true },
+        new("sound-hooves", Kind.Haptic, Sound, "Копыта", "Галоп верхом: короткий сухой цокот парами, а не ровные шаги.",
+            "Копыта стучат неровно: короткий промежуток, длинный, и снова. По этому рисунку программа отличает галоп от бега, поэтому первые несколько секунд он идёт как «Шаги», а потом они замолкают сами. После кнопки транспорта галоп находится быстрее, а повторное нажатие сразу возвращает шаги.",
+            [Power(0.7f), Level("tone", "Характер", 0.6f, "мягкий", "звонкий", hint: "Мягкий для травы, звонкий для мостовой."),
+             new("lead", "Опережение", 0, 80, 15, 5, "мс", Low: "по звуку", High: "заранее", Hint: "Толчок приходит раньше на это время и не отстаёт от копыт."),
+             Choice("mount", "Кнопка транспорта", 0, "Треугольник", "Вверх", "Вниз", "L3", "Нет такой")],
+            r =>
+            {
+                int seen = r.Sound.Signal.LastStep.Seq;
+                double started = double.NaN;
+                float side = 1, last = -1;
+                var ahead = new PatternPredictor();
+                void Knock(GrainVoice g)
+                {
+                    if (r.Sound.Struck) return;
+                    // После длинного промежутка начинается новая пара, её первый удар слабее.
+                    bool second = g.Time - last < 0.3f;
+                    (last, side) = (g.Time, -side);
+                    float p = r["power"] * (second ? 1 : 0.7f);
+                    g.Hit(80 + 70 * r["tone"], p, 18 - 10 * r["tone"], side * 0.6f);
+                    g.Tap(300, p * r["tone"], 2, side * 0.6f);
+                }
+                r.Voice = new GrainVoice((g, _) =>
+                {
+                    if (ahead.Due(g.Time, r["lead"] / 1000)) Knock(g);
+                    var s = r.Sound.Signal.LastStep;
+                    if (s.Seq == seen) return;
+                    seen = s.Seq;
+                    if (s.Gallop <= 0) { ahead.Stop(); return; }
+                    if (s.Excess < GallopDetector.Weakest) return;
+                    if (double.IsNaN(started)) started = s.Time;
+                    if (ahead.Heard(g.Time, (float)(s.Time - started), s.Gallop)) Knock(g);
+                });
+                return () => r.Sound.Mount = r.Int("mount") switch { 0 => PadButtons.Triangle, 1 => PadButtons.Up, 2 => PadButtons.Down, 3 => PadButtons.L3, _ => 0 };
+            }) { Hears = true },
+        new("sound-hits", Kind.Haptic, Sound, "Удары", "Удары оружия, звон мечей и парирование: резкий толчок и звон, который тает вместе со звуком.",
+            "Программа ловит резкие громкие звуки сразу после кнопки атаки или блока (квадрат, круг, L1, R1, L2, R2) или вибрации от игры. Один удар не отыгрывается дважды, если включены и «Чёткие удары». На время удара шаги и копыта замолкают.",
+            [Power(0.8f), Level("sense", "Чуткость", 0.5f, "только сильные", "и слабые", hint: "Если удары пропадают, подними. Если толкает лишнее, опусти."),
+             Level("ring", "Звон", 0.5f, "нет", "сильный", hint: "Сколько дрожи остаётся после удара, пока он звучит."),
+             Choice("when", "Когда", 0, "Во время боя", "Всегда")],
+            r =>
+            {
+                int seen = r.Sound.Signal.LastOnset.Seq;
+                float fight = 10, tail = 0;
+                r.Voice = new LayeredVoice(
+                    new ToneVoice(_ =>
+                    {
+                        tail *= 0.996f; // за 1 мс, пропадает примерно за полсекунды
+                        var s = r.Sound.Signal;
+                        float loud = Math.Clamp(Math.Max(s.Bands[3] - s.Steady[3], s.Bands[4] - s.Steady[4]) * 1.5f, 0, 1);
+                        float a = tail < 0.02f ? 0 : tail * loud * r["ring"] * 0.6f;
+                        return (230, a, a);
+                    }),
+                    new GrainVoice((g, dt) =>
+                    {
+                        var i = r.In;
+                        bool attack = (i.Buttons & (PadButtons.Square | PadButtons.Circle | PadButtons.L1 | PadButtons.R1)) != 0 || i.L2 > 0.3f || i.R2 > 0.3f;
+                        fight = attack || Math.Max(r.GameLeft, r.GameRight) > 0.15f ? 0 : fight + dt;
+                        var o = r.Sound.Signal.LastOnset;
+                        if (o.Seq == seen) return;
+                        seen = o.Seq;
+                        if (r.Int("when") == 0 && fight > 2.5f) return;
+                        // Слоги тоже начинаются резко, но слабее ударов.
+                        float strength = o.Strength * (1 - 0.9f * r.Sound.Signal.Voice * (1 - SoundSignal.Sharpness(o.Strength)));
+                        float least = 0.55f - 0.4f * r["sense"];
+                        if (strength < least) return;
+                        float s = Math.Min(1, 0.5f + (strength - least)), p = r["power"] * s, pan = Math.Clamp(o.Pan * 2, -0.7f, 0.7f);
+                        tail = p;
+                        if (r.Sound.SinceGameHit < 90) return; // толчок уже был по вибрации игры, остаётся только звон
+                        r.Sound.SoundHit();
+                        g.Hit(100 - 40 * s, p, 12 + 20 * s, pan);
+                        g.Tap(200 + 150 * o.Bright, p * 0.6f, 3, pan);
+                    }));
+                return () => { };
+            }) { Hears = true },
+        new("sound-rain", Kind.Haptic, Sound, "Дождь в игре", "Мелкие капли по всему геймпаду, пока в игре идёт дождь.",
+            "Программа узнаёт дождь по ровному шороху на высоких частотах и включает капли сама. На это уходит около трёх секунд, и столько же капли ещё идут после дождя. Водопад и сильный ветер могут сойти за дождь.",
+            [Power(0.3f), new("rate", "Капель в секунду", 3, 60, 22, 1, Low: "редкие", High: "ливень"),
+             Level("size", "Разные капли", 0.6f, "одинаковые", "от мелких до крупных", hint: "Крупные капли редкие и чуть глуше.")],
+            r =>
+            {
+                float level = 0;
+                r.Voice = new GrainVoice((g, dt) =>
+                {
+                    float target = r.Sound.Signal.Rain;
+                    level += (target - level) * dt / (target > level ? 1.5f : 0.7f);
+                    if (level < 0.05f || r.Sound.Struck || !Chance(g.Rng, r["rate"] * level, dt)) return;
+                    float big = MathF.Pow((float)g.Rng.NextDouble(), 4) * r["size"]; // крупных мало
+                    g.Tap(N(g.Rng, 280, 380) - 120 * big, r["power"] * (0.35f + 0.65f * big) * N(g.Rng, 0.7f, 1), 2, N(g.Rng, -1, 1));
+                });
+                return () => { };
+            }) { Hears = true },
         Events("sound-events", "Узнавать звуки", "Отвечает на выученные звуки: парирование, ульта, урон.",
             "Звуки задаются в разделе «Выучить звуки». Смотрит только на звук, поэтому похожий звук от другого события тоже сработает.", SoundEventRules.Threshold, buttons: false),
         Events("sound-confirm", "Звук и кнопки вместе", "То же, но звук засчитывается, только если перед ним нажата его кнопка.",
             "Например, звон после R2 значит, что поглощение удалось. Ложных срабатываний меньше, поэтому и порог для таких звуков ниже. Звуки без кнопки работают как обычно.", SoundEventRules.Threshold, buttons: true),
 
+        new("dash", Kind.Haptic, "Во время игры", "Рывок", "Толчок в ту сторону, куда ведёшь стик, в момент нажатия.",
+            "Работает от кнопки, а не от звука, поэтому не отстаёт. Программа не знает, случился ли рывок в игре: если на него не хватило сил, толчок всё равно придёт.",
+            [Power(0.7f), Choice("button", "Кнопка рывка", 0, "R1", "Круг", "Крест", "L1")],
+            r =>
+            {
+                bool was = true;
+                float since = 1, next = 0, way = 0;
+                int left = 0;
+                r.Voice = new GrainVoice((g, dt) =>
+                {
+                    var i = r.In;
+                    since += dt;
+                    bool now = i.Buttons.HasFlag(r.Int("button") switch { 1 => PadButtons.Circle, 2 => PadButtons.Cross, 3 => PadButtons.L1, _ => PadButtons.R1 });
+                    if (now && !was && since > 0.25f)
+                    {
+                        (since, next, left) = (0, 0.02f, 4);
+                        way = Math.Abs(i.LeftX) < 0.25f ? 0 : Math.Clamp(i.LeftX, -1, 1);
+                        g.Hit(62, r["power"], 26, way);
+                    }
+                    was = now;
+                    // Лёгкий шлейф догоняет толчок с другой стороны.
+                    if (left == 0 || (next -= dt) > 0) return;
+                    g.Tap(170 + 25 * left, r["power"] * 0.1f * left, 3, way * (1 - left * 0.4f));
+                    (left, next) = (left - 1, 0.025f);
+                });
+                return () => { };
+            }),
         Scene("click-pull", "Во время игры", "Щелчок и натяжение", "L2: чёткий щелчок, для навыка. R2: тянется туго, а при удержании дрожит.",
             "Щелчок L2 стоит в начале хода, поближе к моменту, когда игра засчитывает нажатие. Дрожь R2 зависит только от удержания: программа не знает, сработало ли действие в игре.",
             [Force(5, "click", "Щелчок L2"), Force(5, "pull", "Тугость R2"), Force(3, "hum", "Дрожь R2"), Hz(30, 60, "Частота дрожи")],

@@ -9,7 +9,7 @@
 | [src/Lab/Engine.cs](src/Lab/Engine.cs) | merges the active effects into one report, about 250 times a second |
 | [games/](games/), [src/Lab/Games.cs](src/Lab/Games.cs) | supported games as JSON plugins; loading and validation |
 | [src/Lab/Profiles.cs](src/Lab/Profiles.cs), [Mapper.cs](src/Lab/Mapper.cs), [MediaCommands.cs](src/Lab/MediaCommands.cs) | game profiles; button and gesture remapping; volume and player commands |
-| [src/Lab/SoundMonitor.cs](src/Lab/SoundMonitor.cs), [SoundAnalyzer.cs](src/Lab/SoundAnalyzer.cs), [StepDetector.cs](src/Lab/StepDetector.cs), [SoundRecorder.cs](src/Lab/SoundRecorder.cs) | game sound: capture, analysis and recognition, recordings |
+| [src/Lab/SoundMonitor.cs](src/Lab/SoundMonitor.cs), [SoundAnalyzer.cs](src/Lab/SoundAnalyzer.cs), [StepDetector.cs](src/Lab/StepDetector.cs), [RainDetector.cs](src/Lab/RainDetector.cs), [SoundRecorder.cs](src/Lab/SoundRecorder.cs) | game sound: capture, analysis and recognition, recordings |
 | [src/Lab/WebPanel.cs](src/Lab/WebPanel.cs), [wwwroot/index.html](src/Lab/wwwroot/index.html) | local server and the panel (one file, no bundler) |
 | [src/Lab/PhoneAccess.cs](src/Lab/PhoneAccess.cs), [Firewall.cs](src/Lab/Firewall.cs), [QrCode.cs](src/Lab/QrCode.cs) | the panel on a phone: second server, secret link, firewall rule |
 | [src/Lab/Tray.cs](src/Lab/Tray.cs), [TrayMenu.cs](src/Lab/TrayMenu.cs), [Installer.cs](src/Lab/Installer.cs), [Setup.cs](src/Lab/Setup.cs) | tray icon, install and uninstall |

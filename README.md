@@ -95,14 +95,18 @@ keyboard keys.
 
 ### Game sounds
 
-The app can listen to the game and turn what it hears into haptics. Five effects under **Звук игры** do it
-in different ways, so you can compare them:
+The app can listen to the game and turn what it hears into haptics. Eight effects under **Звук игры** do it
+in different ways. **Удары**, **Шаги**, **Копыта** and **Дождь в игре** each react to one kind of event and work together; the
+first two rows pass everything through:
 
 | Effect | What it reacts to |
 |---|---|
 | **Звук в точную хаптику** | All sound, through a six-band equalizer with live levels: watch which band jumps and set how strong it feels. Steady sound such as music is filtered out, turn **Глушить ровные звуки** down to feel rain. **Глушить голос** weakens speech and melody but keeps steps and hits |
 | **Звук в обычную вибрацию** | The same on the regular motors |
-| **Шаги** (steps) | Footsteps and hooves under music and speech: short knocks in the center of the stereo image, in a steady rhythm, while the left stick is held. They land in the left and right palm in turn. Once the rhythm is known, the knock comes slightly ahead, so it does not lag behind the sound |
+| **Шаги** (steps) | Footsteps under music and speech: short knocks in the center of the stereo image, in a steady rhythm, while the left stick is held. They land in the left and right palm in turn. Once the rhythm is known, the knock comes slightly ahead, so it does not lag behind the sound |
+| **Копыта** (hooves) | A gallop: knocks in uneven pairs that repeat about every 0.6 s. Takes a few seconds to catch, less after the mount button (Triangle by default), then **Шаги** goes silent |
+| **Удары** (hits) | Sharp loud sounds right after an attack or block button or rumble from the game: weapon hits, clangs, parries. A knock and a ring that fades with the sound |
+| **Дождь в игре** (rain in the game) | A steady hiss at 7–14 kHz turns on small drops and turns them off about 3 s after the rain ends. A waterfall or strong wind can pass for rain |
 | **Узнавать звуки** | Only sounds you taught it |
 | **Звук и кнопки вместе** | Taught sounds, but only right after their button, for example a clang after R2 |
 

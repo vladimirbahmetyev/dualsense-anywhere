@@ -265,6 +265,174 @@ public sealed class SoundTests : IDisposable
         Assert.DoesNotContain(run.Knocks.Zip(run.Knocks.Skip(1)), k => k.Second - k.First < 0.2f); // двойных толчков нет
     }
 
+    /// <summary>Копыта: пара ударов через 225 и 375 мс, темп немного гуляет.</summary>
+    private static List<float> Hooves(float seconds)
+    {
+        var rng = new Random(3);
+        var at = new List<float>();
+        for (float t = 1; t < seconds; t += 0.6f)
+        {
+            at.Add(t + (rng.NextSingle() - 0.5f) * 0.02f);
+            at.Add(t + 0.225f + (rng.NextSingle() - 0.5f) * 0.02f);
+        }
+        return at;
+    }
+
+    [Fact]
+    public void Gallop_is_told_from_running()
+    {
+        var d = new GallopDetector();
+        var heard = Hooves(20).Where((_, i) => i % 9 != 4).Select(t => (t, Period: d.Next(t))).ToList();
+        Assert.All(heard.Where(h => h.t > 5), h => Assert.InRange(h.Period, 0.57f, 0.63f));
+        // Ровный бег, в том числе с нерасслышанными шагами.
+        foreach (int lost in new[] { 1000, 7, 4 })
+        {
+            d = new GallopDetector();
+            var rng = new Random(5);
+            for (int i = 0; i < 100; i++)
+                if (i % lost != lost - 1) Assert.Equal(0, d.Next(1 + i * 0.37f + rng.NextSingle() * 0.02f));
+        }
+    }
+
+    [Fact]
+    public void Mount_button_helps_to_catch_a_gallop_and_ends_it()
+    {
+        // Каждый третий удар не слышен: без подсказки рисунок не складывается.
+        var at = Hooves(12).Where((_, i) => i % 5 != 2).ToList();
+        var (strict, hinted) = (new GallopDetector(), new GallopDetector(hinted: true));
+        float First(GallopDetector d) => at.FirstOrDefault(t => d.Next(t) > 0, 99);
+        float quick = First(hinted);
+        Assert.InRange(quick, 1, 5);
+        Assert.True(First(strict) >= quick);
+        // Ровный бег не становится галопом, даже если кнопку нажали зря.
+        hinted = new GallopDetector(hinted: true);
+        for (int i = 0; i < 100; i++) Assert.Equal(0, hinted.Next(1 + i * 0.37f));
+
+        using var m = new SoundMonitor(connect: false) { Mount = PadButtons.Triangle };
+        var s = new float[Rate * 2 * 8];
+        foreach (var t in Hooves(7.5f)) Knock(s, t);
+        var press = new InputState { Buttons = PadButtons.Triangle };
+        m.Input(press);
+        m.Input(new());
+        m.Hear(s);
+        Assert.InRange(m.Signal.LastStep.Gallop, 0.55f, 0.65f);
+        m.Input(press); // слез
+        m.Input(new());
+        m.Hear(s.AsSpan(0, Rate * 2 * 2));
+        Assert.Equal(0, m.Signal.LastStep.Gallop);
+    }
+
+    [Fact]
+    public void Rain_is_heard_under_music_and_ends()
+    {
+        // 8 с музыки с шагами, 10 с того же под дождём, 8 с снова без него.
+        var s = new float[Rate * 2 * 26];
+        Music(s, 0.05);
+        for (double t = 0.5; t < 25.5; t += 0.37) Knock(s, t);
+        var rng = new Random(2);
+        for (int i = Rate * 2 * 8; i < Rate * 2 * 18; i++) s[i] += (rng.NextSingle() - 0.5f) * 0.01f;
+        var a = new SoundAnalyzer();
+        var rain = new List<float>();
+        a.Process(s, _ => rain.Add(a.Rain));
+        float[] Between(float from, float to) => rain.Where((_, i) => i * SoundAnalyzer.FrameSeconds is var t && t > from && t < to).ToArray();
+        Assert.All(Between(0, 8), v => Assert.Equal(0, v));
+        Assert.All(Between(12, 18), v => Assert.InRange(v, 0.3f, 1));
+        Assert.All(Between(22, 26), v => Assert.Equal(0, v));
+    }
+
+    [Fact]
+    public void Drops_fall_only_in_the_rain()
+    {
+        static float Feel(float rain)
+        {
+            using var m = new SoundMonitor(connect: false);
+            m.Signal.Rain = rain;
+            var def = Catalog.Find("sound-rain")!;
+            var run = new Run(def, "R2") { Sound = m };
+            run.Step = def.Start(run);
+            float[] l = new float[48000 * 4], r = new float[48000 * 4];
+            run.Voice!.Render(l, r);
+            return l.Concat(r).Max(Math.Abs);
+        }
+        Assert.Equal(0, Feel(0));
+        Assert.InRange(Feel(0.8f), 0.05f, 0.4f);
+    }
+
+    /// <summary>Короткий сухой стук по центру.</summary>
+    private static void Knock(float[] s, double at)
+    {
+        var rng = new Random(1);
+        Add(s, at, 0.03, t => (rng.NextDouble() * 2 - 1) * Math.Exp(-t * 200), 0.3);
+    }
+
+    [Fact]
+    public void Hooves_are_knocked_ahead_without_doubles()
+    {
+        var (d, p, knocks, at) = (new GallopDetector(), new PatternPredictor(), new List<float>(), Hooves(20));
+        var queue = new Queue<float>(at);
+        for (float now = 0; now < 23; now += 0.001f)
+        {
+            if (p.Due(now, 0.035f)) knocks.Add(now);
+            if (queue.TryPeek(out float t) && now >= t + 0.035f && p.Heard(now, queue.Dequeue(), d.Next(t))) knocks.Add(now);
+        }
+        var late = at.Where(t => t > 5).Select(t => knocks.MinBy(k => Math.Abs(k - t)) - t).Order().ToArray();
+        Assert.InRange(late[late.Length / 2], -0.008f, 0.008f);
+        Assert.InRange(knocks.Count, at.Count, at.Count + 2);
+        Assert.DoesNotContain(knocks.Zip(knocks.Skip(1)), k => k.Second - k.First < 0.12f);
+    }
+
+    /// <summary>Сила толчка от эффекта после одного звука.</summary>
+    private static float Answer(string id, InputState input, Action<SoundMonitor> sound)
+    {
+        using var m = new SoundMonitor(connect: false);
+        var def = Catalog.Find(id)!;
+        var run = new Run(def, "R2") { Sound = m, In = input };
+        run.Step = def.Start(run);
+        float[] l = new float[4800], r = new float[4800];
+        run.Voice!.Render(new float[48000], new float[48000]);
+        sound(m);
+        run.Voice.Render(l, r);
+        return l.Concat(r).Max(Math.Abs);
+    }
+
+    [Fact]
+    public void Hits_are_felt_in_a_fight_and_only_once()
+    {
+        static void Clang(SoundMonitor m) => m.Signal.LastOnset = new(1, 0.7f, 0.8f, 0, new float[Equalizer.Count]);
+        var attack = new InputState { Buttons = PadButtons.Square };
+        Assert.True(Answer("sound-hits", attack, Clang) > 0.4f);
+        Assert.True(Answer("sound-hits", new InputState { Buttons = PadButtons.L1 }, Clang) > 0.4f); // блок
+        Assert.Equal(0, Answer("sound-hits", new(), Clang));
+        Assert.Equal(0, Answer("sound-hits", attack, m => { m.GameHit(); Clang(m); })); // уже отыгран по вибрации
+        Assert.Equal(0, Answer("sound-hits", attack, m => m.Signal.LastOnset = new(1, 0.2f, 0.8f, 0, new float[Equalizer.Count])));
+    }
+
+    [Fact]
+    public void Steps_give_way_to_hits_and_hooves()
+    {
+        var walking = new InputState { LeftY = 1 };
+        Assert.True(Answer("sound-steps", walking, m => m.Signal.LastStep = new(1, 8, 1)) > 0.3f);
+        Assert.Equal(0, Answer("sound-steps", walking, m => { m.SoundHit(); m.Signal.LastStep = new(1, 8, 1); }));
+        Assert.Equal(0, Answer("sound-steps", walking, m => { m.Hooves = true; m.Signal.LastStep = new(1, 8, 1, 0, 0.6f); }));
+        Assert.True(Answer("sound-steps", walking, m => m.Signal.LastStep = new(1, 8, 1, 0, 0.6f)) > 0.3f);
+        Assert.True(Answer("sound-hooves", walking, m => m.Signal.LastStep = new(1, 8, 1, 0, 0.6f)) > 0.3f);
+        Assert.Equal(0, Answer("sound-hooves", walking, m => m.Signal.LastStep = new(1, 8, 1)));
+    }
+
+    [Fact]
+    public void Dash_pushes_to_the_side_of_the_stick()
+    {
+        var def = Catalog.Find("dash")!;
+        var run = new Run(def, "R2") { In = new InputState { LeftX = 1 } };
+        def.Start(run);
+        float[] l = new float[960], r = new float[960];
+        run.Voice!.Render(l, r);
+        Assert.Equal(0, r.Max(Math.Abs));
+        run.In = new InputState { LeftX = 1, Buttons = PadButtons.R1 };
+        run.Voice.Render(l, r);
+        Assert.True(r.Max(Math.Abs) > 0.3f && r.Max(Math.Abs) > 4 * l.Max(Math.Abs));
+    }
+
     [Fact]
     public void Button_rule_lets_the_sound_through_only_after_its_button()
     {

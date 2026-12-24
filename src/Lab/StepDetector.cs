@@ -160,3 +160,102 @@ public sealed class StepPredictor
 
     public void Stop() { _expected = float.NaN; _gaps.Clear(); Period = 0; _misses = 0; }
 }
+
+/// <summary>
+/// Отличает галоп от бега. У бега промежутки одинаковые, а копыта стучат парами: короткий промежуток, длинный, и снова.
+/// В записи верховой езды это около 225 и 375 мс, рисунок повторяется каждые 600 мс.
+/// </summary>
+/// <param name="hinted">
+/// Нажата кнопка транспорта, поэтому хватает двух пар и одного целого промежутка, где второй удар не расслышан.
+/// Без подсказки такое мягкое правило находит галоп в речи.
+/// </param>
+public sealed class GallopDetector(bool hinted = false)
+{
+    public const float Weakest = 4;
+    private readonly float _least = hinted ? Weakest : 5; // тише этого в музыке слишком много случайных стуков
+    private readonly List<float> _times = [];
+    private readonly List<(float Time, float Sum)> _pairs = [];
+    private readonly List<(float Time, float Sum)> _whole = [];
+    private float _confirmed = float.NegativeInfinity;
+
+    /// <summary>Длина рисунка в секундах или 0, если это не галоп.</summary>
+    public float Period { get; private set; }
+
+    public float Next(float time, float excess = 9)
+    {
+        if (excess <= _least) return Period;
+        _times.Add(time);
+        if (_times.Count > 3) _times.RemoveAt(0);
+        _pairs.RemoveAll(p => time - p.Time > 4);
+        _whole.RemoveAll(p => time - p.Time > 4);
+        if (hinted && _times.Count > 1 && time - _times[^2] is > 0.45f and < 0.8f and var whole)
+        {
+            _whole.Add((time, whole));
+            Confirm(time, whole);
+        }
+        if (_times.Count == 3)
+        {
+            float a = _times[1] - _times[0], b = _times[2] - _times[1], sum = a + b;
+            if (sum is > 0.45f and < 0.8f && Math.Min(a, b) > 0.13f && Math.Min(a, b) < 0.75f * Math.Max(a, b))
+            {
+                _pairs.Add((time, sum));
+                Confirm(time, sum);
+            }
+        }
+        if (time - _confirmed > 2.5f) Period = 0;
+        return Period;
+    }
+
+    /// <summary>Рисунок должен повториться трижды.</summary>
+    private void Confirm(float time, float sum)
+    {
+        bool Same((float Time, float Sum) p) => Math.Abs(p.Sum - sum) < 0.07f * sum;
+        var pairs = _pairs.Where(Same).Select(p => p.Sum).Order().ToArray();
+        if (pairs.Length < 2 || pairs.Length + _whole.Count(Same) < 3) return;
+        (Period, _confirmed) = (pairs[pairs.Length / 2], time);
+    }
+}
+
+/// <summary>
+/// Опережение для неровного рисунка: каждый услышанный удар обещает такой же через один период.
+/// Обещание даёт только услышанный удар, поэтому после остановки лишнего остаётся не больше одного рисунка.
+/// </summary>
+public sealed class PatternPredictor
+{
+    private const float Near = 0.08f;
+    private readonly List<float> _heard = [], _promised = [], _played = [];
+    private float _offset = float.NaN;
+
+    /// <summary>Услышан удар. true = толкнуть сейчас, false = он уже отыгран заранее.</summary>
+    public bool Heard(float now, float sound, float period)
+    {
+        float offset = now - sound;
+        _offset = float.IsNaN(_offset) || Math.Abs(offset - _offset) > 0.06f ? offset : _offset + (offset - _offset) * 0.25f;
+        float at = sound + _offset;
+        _heard.RemoveAll(t => at - t > 2);
+        _played.RemoveAll(t => at - t > 2);
+        if (period > 0 && _heard.Exists(t => Math.Abs(at - period - t) < Near))
+        {
+            _promised.RemoveAll(t => Math.Abs(t - at - period) < Near);
+            _promised.Add(at + period);
+        }
+        _heard.Add(at);
+        _promised.RemoveAll(t => Math.Abs(t - at) < Near);
+        if (_played.Exists(t => Math.Abs(t - at) < Near)) return false;
+        _played.Add(at);
+        return true;
+    }
+
+    public bool Due(float now, float lead)
+    {
+        int i = lead > 0 ? _promised.FindIndex(t => now >= t - lead) : -1;
+        if (i < 0) return false;
+        float at = _promised[i];
+        _promised.RemoveAt(i);
+        if (_played.Exists(t => Math.Abs(t - at) < Near)) return false;
+        _played.Add(at);
+        return true;
+    }
+
+    public void Stop() => _promised.Clear();
+}

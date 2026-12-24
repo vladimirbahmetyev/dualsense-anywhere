@@ -28,6 +28,27 @@ public sealed class SoundMonitor : IDisposable
     public string Status { get; private set; } = "Выключен";
     /// <summary>Есть включённый эффект, которому нужен звук.</summary>
     public volatile bool Wanted;
+    /// <summary>Включён эффект «Копыта»: тогда «Шаги» молчат, пока слышен галоп.</summary>
+    public volatile bool Hooves;
+    /// <summary>Кнопка, которой садятся на лошадь и слезают. Задаёт эффект «Копыта».</summary>
+    public volatile PadButtons Mount;
+    private volatile bool _riding;
+    private volatile float _onFoot; // сколько ещё секунд после спешивания не верить рисунку из памяти
+
+    private float Gallop(SoundAnalyzer a)
+    {
+        if (_onFoot > 0) return 0;
+        return a.Gallop > 0 ? a.Gallop : _riding ? a.GallopHinted : 0;
+    }
+
+    private long _soundHit, _gameHit;
+    /// <summary>Сколько миллисекунд назад толкнул удар, найденный по звуку или по вибрации игры. Нужно, чтобы один удар не отыграли дважды.</summary>
+    public long SinceSoundHit => Environment.TickCount64 - Interlocked.Read(ref _soundHit);
+    public long SinceGameHit => Environment.TickCount64 - Interlocked.Read(ref _gameHit);
+    public void SoundHit() => Interlocked.Exchange(ref _soundHit, Environment.TickCount64);
+    public void GameHit() => Interlocked.Exchange(ref _gameHit, Environment.TickCount64);
+    /// <summary>Только что был удар: шаги и копыта уступают.</summary>
+    public bool Struck => Math.Min(SinceSoundHit, SinceGameHit) < 150;
     /// <summary>Порог сходства и нужно ли сверяться с кнопками. Задаёт включённый эффект.</summary>
     public volatile float Threshold = SoundEventRules.Threshold;
     public volatile bool UseButtons;
@@ -106,10 +127,12 @@ public sealed class SoundMonitor : IDisposable
             Signal.BassSlow = a.BassSlow;
             Signal.Level = a.Level;
             Signal.Voice = a.Voice;
+            Signal.Rain = a.Rain;
             Signal.Impact = Math.Max(Signal.Impact * 0.965f, f.Onset ? SoundSignal.Sharpness(f.Strength) : 0);
             (Signal.Bands, Signal.Steady) = (a.Eq, a.EqSteady);
             Signal.Pan += (f.Pan - Signal.Pan) * 0.1f;
-            if (a.Step > 0) Signal.LastStep = new(Signal.LastStep.Seq + 1, a.Step, a.StepRhythm, a.StepTime);
+            if (a.Step > 0) Signal.LastStep = new(Signal.LastStep.Seq + 1, a.Step, a.StepRhythm, a.StepTime, Gallop(a));
+            _onFoot = Math.Max(0, _onFoot - SoundAnalyzer.FrameSeconds);
             if (f.Onset) Signal.LastOnset = new(Signal.LastOnset.Seq + 1, f.Strength, f.Bright, f.Pan, a.Shares);
             if (_matcher.Next(a.Contrast, Needed) is var (e, score)) Signal.Fire(e.Name, score, e.Reaction, e.Strength, e.Button);
         });
@@ -129,6 +152,12 @@ public sealed class SoundMonitor : IDisposable
             foreach (var name in SoundRecorder.Pressed(i)) _held[name] = now;
         var recorder = _recorder;
         if (i.Buttons.HasFlag(PadButtons.Mic) && !_lastButtons.HasFlag(PadButtons.Mic)) recorder?.Mark();
+        if (Mount != 0 && i.Buttons.HasFlag(Mount) && !_lastButtons.HasFlag(Mount))
+        {
+            // Одна и та же кнопка сажает и ссаживает. Если копыта слышны, значит герой уже верхом.
+            bool mounted = _riding || Signal.LastStep.Gallop > 0;
+            (_riding, _onFoot) = (!mounted, mounted ? 3 : 0);
+        }
         _lastButtons = i.Buttons;
         recorder?.Input(i);
     }
