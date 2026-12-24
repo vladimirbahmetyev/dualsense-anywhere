@@ -27,7 +27,7 @@ The app reads plugins at startup and lists files with errors in the panel.
 | `antiCheat` | no | Name of the anti-cheat. The panel shows it next to the ban warning |
 | `pad` | no | `Xbox360` (default), `DualShock4` or `Off` |
 | `notes` | no | One or two sentences for the panel, in Russian |
-| `effects` | no | Effect `id`, and optionally `values` and `side` (`L2`, `R2`, `both`, for triggers). Omitted values keep their defaults |
+| `effects` | no | Effect `id`, and optionally `values` and `side` (`L2`, `R2`, `both`, for triggers; the same trigger effect may be listed once per side). Omitted values keep their defaults |
 | `controls` | no | What a button does in the game, in Russian. Anything not listed is shown as free |
 | `sounds` | no | Sounds to recognize: `name`, `samples` (1 to 8 fingerprints in base64), optional `button`, `reaction` (`Hit`, `Ring`, `Double`, `Rise`, `Trigger`) and `strength` (0 to 1) |
 

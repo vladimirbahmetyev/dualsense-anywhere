@@ -120,6 +120,8 @@ svg .sub { fill: var(--muted); }
 #tabs button { border: 0; border-bottom: 3px solid transparent; background: none; padding: 8px 14px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
 #tabs button:hover { color: var(--text); }
 #tabs button[aria-selected=true] { color: var(--text); border-color: var(--accent); }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; align-items: start; }
+.pair .list { padding: 14px; } .pair select { width: 100%; margin-top: 8px; } .pair .how { margin: 10px 0 0; } .pair .params { grid-template-columns: 1fr; margin-top: 12px; }
 .picks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .sides { display: flex; gap: 6px; margin-bottom: 12px; }
 aside { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; max-height: calc(100vh - 94px); overflow: auto; }
@@ -181,6 +183,11 @@ code { font: 13px/1.5 Consolas, monospace; word-break: break-word; }
       <h2>Включено сейчас</h2>
       <p class="note">Эффекты, которые работают на геймпаде. Добавить другие можно ниже или из библиотеки.</p>
       <div class="list" id="glive"></div>
+    </section>
+    <section id="triggers">
+      <h2>Курки</h2>
+      <p class="note">Режим для каждого курка отдельно. Он меняется сразу, а в профиль игры попадает, когда нажмёшь «Сохранить изменения».</p>
+      <div class="pair" id="tpick"></div>
     </section>
     <div id="geffects"></div>
     <section id="sounds">
@@ -337,6 +344,7 @@ function ends(low, high) {
 function buildEffect(e) {
   const s = { def: e, side: e.defaultSide, values: Object.fromEntries(e.params.map(p => [p.key, p.default])), on: false, touched: 0 };
   const start = () => post('start', { id: e.id, side: s.side, values: s.values });
+  s.start = start;
   const root = el('div', 'fx'), top = el('div', 'top'), name = el('button', 'name'), body = el('div', 'body');
   name.append(el('b', '', e.name), el('span', '', e.summary));
   name.setAttribute('aria-expanded', 'false');
@@ -358,10 +366,14 @@ function buildEffect(e) {
       const b = el('button', 'btn' + (v === s.side ? ' on' : ''), t);
       b.dataset.side = v;
       b.setAttribute('aria-pressed', String(v === s.side));
-      b.onclick = () => {
+      b.onclick = async () => {
+        const old = s.side;
         s.side = v;
         for (const c of sides.children) { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', String(c === b)); }
-        if (s.on) start();
+        if (!s.on || old === v) return;
+        s.touched = Date.now();
+        if (v !== 'both') await post('stop', { id: e.id, side: old === 'both' ? (v === 'L2' ? 'R2' : 'L2') : old });
+        start();
       };
       sides.append(b);
     }
@@ -389,29 +401,10 @@ function buildEffect(e) {
     eq.append(label);
   }
   let pending;
-  const push = () => { s.touched = Date.now(); if (!s.on || pending) return; pending = setTimeout(() => { pending = 0; post('values', { id: e.id, values: s.values }); }, 40); };
+  const push = () => { s.touched = Date.now(); if (!s.on || pending) return; pending = setTimeout(() => { pending = 0; post('values', { id: e.id, side: s.side, values: s.values }); }, 40); };
   for (const p of e.params) {
-    if (p.eq) { band(p); continue; }
-    const label = el('label'), cap = el('span', 'cap');
-    cap.append(el('span', '', p.label));
-    label.append(cap);
-    if (p.hint) label.append(el('span', 'hint', p.hint));
-    let show = () => {}, input;
-    if (p.options) {
-      input = el('select');
-      p.options.forEach((o, i) => input.add(new Option(o, i)));
-    } else {
-      input = el('input'); input.type = 'range';
-      input.min = p.min; input.max = p.max; input.step = p.step;
-      const out = el('output'); cap.append(out);
-      show = () => input.ariaValueText = out.textContent = amount(p, +input.value);
-    }
-    input.value = p.default; show();
-    input.oninput = () => { s.values[p.key] = +input.value; show(); push(); };
-    inputs.push([p, input, () => show()]);
-    label.append(input);
-    if (p.low) label.append(ends(p.low, p.high));
-    params.append(label);
+    if (p.eq) band(p);
+    else { const [label, ...rest] = slider(p, s.values, push); inputs.push([p, ...rest]); params.append(label); }
   }
   if (eq.children.length) body.append(eq);
   body.append(params);
@@ -424,6 +417,87 @@ function buildEffect(e) {
   root.append(top, body);
   s.root = root;
   fx.set(e.id, s);
+  return root;
+}
+
+// Один ползунок или список: возвращает подпись, поле и функцию, которая обновляет показанное число.
+function slider(p, values, changed) {
+  const label = el('label'), cap = el('span', 'cap');
+  cap.append(el('span', '', p.label));
+  label.append(cap);
+  if (p.hint) label.append(el('span', 'hint', p.hint));
+  let show = () => {}, input;
+  if (p.options) {
+    input = el('select');
+    p.options.forEach((o, i) => input.add(new Option(o, i)));
+  } else {
+    input = el('input'); input.type = 'range';
+    input.min = p.min; input.max = p.max; input.step = p.step;
+    const out = el('output'); cap.append(out);
+    show = () => input.ariaValueText = out.textContent = amount(p, +input.value);
+  }
+  input.value = values[p.key]; show();
+  input.oninput = () => { values[p.key] = +input.value; show(); changed(); };
+  label.append(input);
+  if (p.low) label.append(ends(p.low, p.high));
+  return [label, input, () => show()];
+}
+
+// Выбор режима для одного курка на странице игры.
+const picks = [];
+function buildPick(side, effects) {
+  const root = el('div', 'list'), title = el('b', '', side === 'L2' ? 'Левый, L2' : 'Правый, R2'), action = el('span', 'small');
+  const select = el('select'), how = el('p', 'how'), params = el('div', 'params'), reset = el('button', 'btn', 'Сбросить настройки');
+  const memory = {}, s = { id: null, both: false, touched: 0 };
+  let inputs = [], pending;
+  select.setAttribute('aria-label', 'Режим курка ' + side);
+  select.add(new Option('Обычный курок', ''));
+  const groups = new Map();
+  for (const e of effects.filter(e => e.kind === 'Trigger')) {
+    if (!groups.has(e.group)) { const g = el('optgroup'); g.label = e.group; groups.set(e.group, g); select.append(g); }
+    groups.get(e.group).append(new Option(e.name, e.id));
+  }
+  const def = id => effects.find(e => e.id === id);
+  const values = id => memory[id] ||= Object.fromEntries(def(id).params.map(p => [p.key, p.default]));
+  const push = () => {
+    s.touched = Date.now();
+    if (pending) return;
+    pending = setTimeout(() => {
+      pending = 0;
+      if (!s.id) return;
+      // Если эффект стоял сразу на двух курках, запуск на одном отделит его от другого.
+      post(s.both ? 'start' : 'values', { id: s.id, side, values: values(s.id) }); s.both = false;
+    }, 40);
+  };
+  function show(id) {
+    s.id = id; select.value = id; inputs = [];
+    how.textContent = id ? def(id).summary : 'Без эффекта, как в любой игре.';
+    params.replaceChildren(...(id ? def(id).params : []).map(p => { const [label, ...rest] = slider(p, values(id), push); inputs.push([p, ...rest]); return label; }));
+    reset.hidden = !inputs.length;
+  }
+  select.onchange = async () => {
+    const old = s.id;
+    s.touched = Date.now(); s.both = false; show(select.value);
+    if (s.id) await post('start', { id: s.id, side, values: values(s.id) }); else if (old) await post('stop', { id: old, side });
+  };
+  reset.style.marginTop = '14px';
+  reset.onclick = () => { for (const [p, i, draw] of inputs) { i.value = values(s.id)[p.key] = p.default; draw(); } push(); };
+  picks.push(active => {
+    const label = current()?.controls?.[side]?.label;
+    action.textContent = label ? 'В игре: ' + label : '';
+    if (Date.now() - s.touched < 600) return false;
+    const now = active.find(a => def(a.id)?.kind === 'Trigger' && (a.side === side || a.side === 'both'));
+    const scene = active.find(a => def(a.id)?.kind !== 'Trigger' && def(a.id)?.uses?.includes(side));
+    s.both = now?.side === 'both';
+    if (now) Object.assign(values(now.id), now.values);
+    if ((now?.id || '') !== s.id) show(now?.id || '');
+    else for (const [p, i, draw] of inputs) if (+i.value !== values(s.id)[p.key]) { i.value = values(s.id)[p.key]; draw(); }
+    if (scene) how.textContent = `Сейчас курком управляет «${def(scene.id).name}». Если выбрать режим, этот эффект выключится на обоих курках.`;
+    else if (!s.id) how.textContent = 'Без эффекта, как в любой игре.';
+    return true;
+  });
+  root.append(title, el('br'), action, select, how, params, reset);
+  show('');
   return root;
 }
 
@@ -887,13 +961,16 @@ function render(s, l2, r2) {
   $('xl').style.width = s.pad.left / 2.55 + '%';
   $('xr').style.width = s.pad.right / 2.55 + '%';
 
+  if (!picks.map(p => p(s.active)).every(Boolean)) activeKey = null;
   const key = JSON.stringify([s.active, s.haptics.ok]);
   if (key === activeKey) return;
   activeKey = key;
   const on = new Map(s.active.map(a => [a.id, a]));
   for (const [id, f] of fx) {
     f.on = on.has(id);
-    if (f.on) f.sync(on.get(id).side, on.get(id).values);
+    // Один эффект может стоять на двух курках с разными настройками: показываем ту сторону, что выбрана в карточке.
+    const mine = f.on && (s.active.find(a => a.id === id && a.side === f.side) || on.get(id));
+    if (f.on) f.sync(mine.side, mine.values);
     f.toggle.textContent = f.on ? 'Выключить' : 'Включить';
     f.toggle.setAttribute('aria-label', f.toggle.textContent + ': ' + f.def.name);
     f.toggle.classList.toggle('on', f.on);
@@ -905,7 +982,7 @@ function render(s, l2, r2) {
     const row = el('div', 'fx'), top = el('div', 'top'), text = el('div', 'name'), tune = el('button', 'btn', 'Настроить'), off = el('button', 'btn', 'Выключить');
     text.style.cursor = 'default';
     text.append(el('b', '', title(a)), el('span', '', fx.get(a.id).def.summary));
-    tune.onclick = () => goTo(a.id); off.onclick = () => post('stop', { id: a.id });
+    tune.onclick = () => fx.get(a.id).def.kind === 'Trigger' ? $('triggers').scrollIntoView() : goTo(a.id); off.onclick = () => post('stop', { id: a.id, side: a.side });
     tune.setAttribute('aria-label', 'Настроить: ' + title(a)); off.setAttribute('aria-label', 'Выключить: ' + title(a));
     top.append(text, tune, off); row.append(top); return row;
   }) : [el('div', 'top small', 'Ничего не включено.')]));
@@ -922,6 +999,7 @@ function render(s, l2, r2) {
     b.onclick = () => post('pad', { type });
     $('pads').append(b);
   }
+  $('tpick').append(buildPick('L2', effects), buildPick('R2', effects));
   let n = 0;
   try { targets = await (await fetch('/api/targets')).json(); } catch { fail('Не удалось загрузить список кнопок'); }
   buildMap();

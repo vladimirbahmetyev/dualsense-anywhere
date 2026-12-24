@@ -295,7 +295,7 @@ public sealed class ProfileManager : IDisposable
     {
         var now = _engine.Snapshot();
         return p.Pad == _engine.Pad.Type && now.Count == p.Effects.Count && p.Effects.All(e =>
-            now.Find(n => n.Id == e.Id) is { } n && (n.Side == e.Side || Catalog.Find(e.Id)?.Kind != Kind.Trigger)
+            now.Find(n => n.Id == e.Id && (n.Side == e.Side || Catalog.Find(e.Id)?.Kind != Kind.Trigger)) is { } n
             // Чего нет в профиле, то осталось по умолчанию.
             && n.Values.All(v => Math.Abs(v.Value - e.Values.GetValueOrDefault(v.Key, Catalog.Find(e.Id)!.Params.First(x => x.Key == v.Key).Default)) < 0.001f));
     }

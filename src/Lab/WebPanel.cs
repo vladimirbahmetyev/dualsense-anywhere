@@ -29,12 +29,12 @@ public static class WebPanel
 
         app.MapGet("/api/effects", () => Catalog.All.Select(e => new
         {
-            e.Id, Kind = e.Kind.ToString(), e.Group, e.Name, e.Summary, e.How, e.Params, e.DefaultSide,
+            e.Id, Kind = e.Kind.ToString(), e.Group, e.Name, e.Summary, e.How, e.Params, e.DefaultSide, e.Uses,
         }));
         app.MapPost("/api/start", (StartRequest q) =>
             engine.Start(q.Id, q.Side, q.Values) is { } error ? Results.BadRequest(new { error }) : Results.Ok(new { }));
-        app.MapPost("/api/values", (StartRequest q) => { engine.Update(q.Id, q.Values ?? []); return Results.Ok(new { }); });
-        app.MapPost("/api/stop", (StopRequest q) => { engine.Stop(q.Id); return Results.Ok(new { }); });
+        app.MapPost("/api/values", (StartRequest q) => { engine.Update(q.Id, q.Values ?? [], q.Side); return Results.Ok(new { }); });
+        app.MapPost("/api/stop", (StopRequest q) => { engine.Stop(q.Id, q.Side); return Results.Ok(new { }); });
 
         app.MapPost("/api/pad", (PadRequest q) =>
             !Enum.TryParse<PadType>(q.Type, out var type) || !Enum.IsDefined(type) ? Results.BadRequest(new { error = "Нет такого геймпада" })
@@ -134,7 +134,7 @@ public static class WebPanel
     private static IResult Reply(string? error) => error is null ? Results.Ok(new { }) : Results.BadRequest(new { error });
 
     private record StartRequest(string Id, string? Side, Dictionary<string, float>? Values);
-    private record StopRequest(string? Id);
+    private record StopRequest(string? Id, string? Side = null);
     private record SoundRequest(string Id, string? Name, string? Button, Reaction Reaction, float Time, float Strength);
     private record PadRequest(string Type);
     private record ControlRequest(string Id, string Control, string? Label, string? Target);

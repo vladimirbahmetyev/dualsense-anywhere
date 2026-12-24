@@ -244,6 +244,20 @@ public static class Catalog
                     return locked ? TriggerEffect.Vibration(1, r.Int("force"), r.Int("hz")) : TriggerEffect.Slope(1, 8, 1, 6);
                 };
             }, "L2"),
+        Dynamic("tension", "Натяжение с дрожью", "Тянется туго, а при удержании дрожит.",
+            "Первые 0,15 с курок просто тугой. Если держать дальше, программа включает вибрацию, пока не отпустишь.",
+            [Force(5, "pull", "Тугость"), Force(3, "hum", "Дрожь"), Hz(30, 60, "Частота дрожи")],
+            r =>
+            {
+                float held = 0;
+                return pull =>
+                {
+                    held = pull > 0.5f ? held + r.Dt : 0;
+                    return held > 0.15f && r.Int("hum") > 0
+                        ? TriggerEffect.Vibration(2, r.Int("hum"), r.Int("hz"))
+                        : TriggerEffect.Slope(1, 7, 1, Math.Max(1, r.Int("pull")));
+                };
+            }),
         Dynamic("charge", "Заряжаемый выстрел", "Дрожь учащается, потом разряд.",
             "Пока курок зажат, программа поднимает частоту вибрации. На полном заряде курок резко твердеет до отпускания.",
             [new("time", "Время заряда", 0.5f, 5, 2, 0.1f, "с")],

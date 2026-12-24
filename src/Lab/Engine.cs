@@ -166,9 +166,24 @@ public sealed class Engine : IDisposable
             _ => [.. def.Uses],
         };
         run.Step = def.Start(run);
-        _runs.RemoveAll(r => r.Def.Id == def.Id || Conflict(r, run));
+        // Курки независимы: один и тот же эффект может стоять на обоих с разными настройками.
+        // Если эффект занимал оба курка, а новый берёт один, на другом он остаётся.
+        if (def.Kind == Kind.Trigger && side != "both") Split(side);
+        _runs.RemoveAll(r => r.Def.Id == def.Id && def.Kind != Kind.Trigger || Conflict(r, run));
         _runs.Add(run);
         _force = _voicesChanged = true;
+    }
+
+    /// <summary>Делит эффект, который стоит на обоих курках, на два одинаковых и убирает тот, что на курке side.</summary>
+    private void Split(string side)
+    {
+        if (_runs.FindIndex(r => r.Def.Kind == Kind.Trigger && r.Side == "both") is var i && i < 0) return;
+        var both = _runs[i];
+        var rest = new Run(both.Def, side == "L2" ? "R2" : "L2") { Sound = Sound };
+        rest.Set(both.Values);
+        rest.Uses = [rest.Side];
+        rest.Step = rest.Def.Start(rest);
+        _runs[i] = rest;
     }
 
     /// <summary>Точную хаптику можно накладывать, но с обычной вибрацией она несовместима: моторы одни и те же.</summary>
@@ -177,17 +192,21 @@ public sealed class Engine : IDisposable
         || a.Uses.Contains("haptics") && b.Uses.Contains("motors")
         || a.Uses.Contains("motors") && b.Uses.Contains("haptics");
 
-    public void Update(string id, IReadOnlyDictionary<string, float> values)
+    /// <param name="side">Для эффекта курка: L2 или R2, если менять нужно только один. Остальным эффектам не важно.</param>
+    public void Update(string id, IReadOnlyDictionary<string, float> values, string? side = null)
     {
-        lock (_lock) _runs.Find(r => r.Def.Id == id)?.Set(values);
+        lock (_lock)
+            foreach (var r in _runs.Where(r => r.Def.Id == id && (r.Def.Kind != Kind.Trigger || side is not ("L2" or "R2") || r.Side == side))) r.Set(values);
     }
 
-    /// <summary>Останавливает эффект, а без id останавливает все.</summary>
-    public void Stop(string? id = null)
+    /// <summary>Останавливает эффект, а без id останавливает все. side убирает эффект курка только с одной стороны.</summary>
+    public void Stop(string? id = null, string? side = null)
     {
         lock (_lock)
         {
-            _runs.RemoveAll(r => id is null || r.Def.Id == id);
+            bool one = side is "L2" or "R2" && id != null && Catalog.Find(id)?.Kind == Kind.Trigger;
+            if (one && _runs.Exists(r => r.Def.Id == id && r.Side == "both")) Split(side!);
+            else _runs.RemoveAll(r => id is null || r.Def.Id == id && (!one || r.Side == side));
             _force = _voicesChanged = true;
         }
     }

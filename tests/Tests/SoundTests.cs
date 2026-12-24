@@ -350,6 +350,31 @@ public sealed class SoundTests : IDisposable
     }
 
     [Fact]
+    public void Each_trigger_keeps_its_own_effect()
+    {
+        using var e = new Engine(connect: false);
+        string Now() => string.Join(" ", e.Snapshot().OrderBy(x => x.Side).Select(x => $"{x.Id}:{x.Side}:{x.Values.GetValueOrDefault("force")}"));
+        static Dictionary<string, float> Force(float v) => new() { ["force"] = v };
+        e.Start("weapon", "L2", Force(3));
+        e.Start("weapon", "R2", Force(6));
+        Assert.Equal("weapon:L2:3 weapon:R2:6", Now());
+        e.Update("weapon", Force(8), "R2");
+        Assert.Equal("weapon:L2:3 weapon:R2:8", Now());
+        e.Stop("weapon", "L2");
+        Assert.Equal("weapon:R2:8", Now());
+        // Эффект на обоих курках делится, когда один из них меняют.
+        e.Start("weapon", "both", Force(5));
+        Assert.Equal("weapon:both:5", Now());
+        e.Start("feedback", "L2", Force(2));
+        Assert.Equal("feedback:L2:2 weapon:R2:5", Now());
+        e.Start("weapon", "both", Force(5));
+        e.Stop("weapon", "R2");
+        Assert.Equal("weapon:L2:5", Now());
+        e.Stop("weapon");
+        Assert.Empty(e.Snapshot());
+    }
+
+    [Fact]
     public void Drops_fall_only_in_the_rain()
     {
         static float Feel(float rain)
@@ -430,6 +455,17 @@ public sealed class SoundTests : IDisposable
     }
 
     [Fact]
+    public void Steps_are_silent_while_drops_fall()
+    {
+        var walking = new InputState { LeftY = 1 };
+        static void Step(SoundMonitor m, bool on, float drops) => (m.Rains, m.Drops, m.Signal.LastStep) = (on, drops, new(1, 8, 1));
+        Assert.Equal(0, Answer("sound-steps", walking, m => Step(m, true, 0.5f)));
+        Assert.True(Answer("sound-steps", walking, m => Step(m, true, 0)) > 0.3f);
+        Assert.True(Answer("sound-steps", walking, m => Step(m, false, 0.5f)) > 0.3f); // «Дождь в игре» выключен
+        Assert.True(Answer("sound-steps", walking, m => Step(m, true, 0.5f), new() { ["rain"] = 1 }) > 0.3f);
+    }
+
+    [Fact]
     public void Dash_pushes_to_the_side_of_the_stick()
     {
         var def = Catalog.Find("dash")!;
@@ -457,17 +493,6 @@ public sealed class SoundTests : IDisposable
         m.Hear(s);
         Assert.Equal(1, m.Signal.LastMatch.Seq);
         Assert.Equal("Звон", m.Signal.LastMatch.Name);
-    }
-
-    [Fact]
-    public void Steps_are_silent_while_drops_fall()
-    {
-        var walking = new InputState { LeftY = 1 };
-        static void Step(SoundMonitor m, bool on, float drops) => (m.Rains, m.Drops, m.Signal.LastStep) = (on, drops, new(1, 8, 1));
-        Assert.Equal(0, Answer("sound-steps", walking, m => Step(m, true, 0.5f)));
-        Assert.True(Answer("sound-steps", walking, m => Step(m, true, 0)) > 0.3f);
-        Assert.True(Answer("sound-steps", walking, m => Step(m, false, 0.5f)) > 0.3f); // «Дождь в игре» выключен
-        Assert.True(Answer("sound-steps", walking, m => Step(m, true, 0.5f), new() { ["rain"] = 1 }) > 0.3f);
     }
 
     [Fact]

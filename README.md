@@ -61,6 +61,7 @@ The app lives in the tray. A click on the icon opens the panel in the browser
 | Section | What it does |
 |---|---|
 | **Игра** (game) | Saves the active effects, their settings and the gamepad type. A profile bound to a game turns on when the game starts and off when it exits |
+| **Курки** (triggers) | A mode for L2 and another for R2, each with its own settings: resistance, click, bow, automatic fire and more. Kept per game |
 | **Во время игры**, **Звук игры** (during the game, game sound) | Effects driven by the rumble and the sound of the game |
 | **Кнопки и жесты** (buttons and gestures) | A diagram of what each button does in the game and what is free. Remaps buttons, clicks on either half of the touchpad, swipes and a shake to gamepad buttons, media controls (volume, mute, play/pause, tracks) or keyboard keys |
 | **Выучить звуки** (teach sounds) | Records a fight, teaches the app a sound (a parry, a ready ultimate) and picks the response |
