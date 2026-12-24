@@ -67,18 +67,30 @@ input[type=text] { flex: 1; min-width: 180px; padding: 6px 10px; border: 1px sol
 svg { display: block; width: 100%; height: auto; }
 svg text { fill: var(--text); font-size: 18px; }
 svg .sub { fill: var(--muted); }
-.outline { fill: none; stroke: var(--line); stroke-width: 3; }
-.wire { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.wire { fill: none; stroke: #8a93a3; stroke-width: 1.5; opacity: .6; }
+/* Цвета деталей: .sh лежит на белом корпусе, .dk на чёрной вставке. От темы страницы они не зависят. */
+.sh { --fill: #fdfdfe; --edge: #8b93a1; --ink: #14171c; --ac: #1f5fd6; --gl: #4b5260; --onac: #fff; }
+.dk { --fill: #2a2d34; --edge: #8e96a5; --ink: #fff; --ac: #6ea0ff; --gl: #dfe3ea; --onac: #0d1422; }
+.shell { stroke: #aeb5c1; stroke-width: 1.5; }
+.deck { fill: #17191d; }
+.led-strip { fill: none; stroke-width: 5; stroke-linecap: round; stroke: var(--led, #2f6fe4); }
+.pad text { fill: var(--ink); }
+.pad .sub { fill: #5b6270; }
 .ctl { cursor: pointer; outline: none; }
-.ctl .shape { fill: var(--panel); stroke: var(--muted); stroke-width: 2; }
-.ctl .glyph { text-anchor: middle; dominant-baseline: central; font-size: 15px; pointer-events: none; }
-.ctl.free .shape { stroke: var(--accent); stroke-dasharray: 5 4; }
+.ctl .shape { fill: var(--fill); stroke: var(--edge); stroke-width: 1.8; }
+.ctl .glyph { fill: var(--gl); stroke: none; text-anchor: middle; dominant-baseline: central; font-size: 15px; font-weight: 600; pointer-events: none; }
+.ctl path.glyph { fill: none; stroke: var(--gl); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.ctl .rim { fill: none; stroke: var(--edge); stroke-width: 1.2; opacity: .55; pointer-events: none; }
+.ctl.free .shape { stroke: var(--ac); stroke-dasharray: 5 4; }
 .ctl.free .sub, .ctl.mapped .sub { fill: var(--accent); }
-.ctl.mapped .shape { fill: var(--accent); stroke: var(--accent); }
-.ctl.mapped .glyph { fill: var(--on-accent); }
-.ctl:hover .shape, .ctl:focus-visible .shape, .ctl.sel .shape { stroke: var(--text); stroke-width: 3.5; stroke-dasharray: none; }
-.ctl.live .shape { fill: var(--text); stroke: var(--text); }
-.ctl.live .glyph { fill: var(--bg); }
+.pad .ctl.free .sub, .pad .ctl.mapped .sub { fill: var(--ac); }
+.ctl.mapped .shape { fill: var(--ac); stroke: var(--ac); }
+.ctl.mapped text.glyph { fill: var(--onac); }
+.ctl.mapped path.glyph { stroke: var(--onac); }
+.ctl:hover .shape, .ctl:focus-visible .shape, .ctl.sel .shape { stroke: var(--ink); stroke-width: 3.5; stroke-dasharray: none; }
+.ctl.live .shape { fill: var(--ink); stroke: var(--ink); }
+.ctl.live text.glyph { fill: var(--fill); }
+.ctl.live path.glyph { stroke: var(--fill); }
 .hit { fill: transparent; }
 .edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 20px; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
 .edit b, .edit p { grid-column: 1 / -1; margin: 0; }
@@ -422,18 +434,27 @@ const NAMES = {
   SwipeLeft: 'Свайп влево', SwipeRight: 'Свайп вправо', Shake: 'Встряхнуть',
 };
 const XBOX = { Cross: 'A', Circle: 'B', Square: 'X', Triangle: 'Y', L1: 'LB', R1: 'RB', L2: 'LT', R2: 'RT', L3: 'LS', R3: 'RS', Create: 'View', Options: 'Menu', PS: 'Xbox' };
-// id: [x, y, значок, форма, сторона подписи, y подписи]
+// Рисунок свой, пропорции сняты с DualSense: 3,5 единицы на миллиметр, середина x = 500.
+// Правая половина это отражение левой.
+const DPAD = 'M-15 -50 Q-15 -55 -10 -55 H10 Q15 -55 15 -50 V-29 Q15 -27 13.5 -25.5 L2 -14 Q0 -12 -2 -14 L-13.5 -25.5 Q-15 -27 -15 -29 Z';
+const L1 = 'M256 120 C262 98 290 86 322 85 L380 88 L380 99 L336 98 C300 98 276 108 264 126 Z', L2 = 'M270 90 C268 52 282 30 314 29 L346 31 C358 32 363 38 364 50 L366 78 L322 77 C300 78 284 82 270 90 Z';
+const FACE = { Triangle: 'M0 -9 L9 6.5 H-9 Z', Circle: 'M8.5 0 A8.5 8.5 0 1 1 -8.5 0 A8.5 8.5 0 1 1 8.5 0', Cross: 'M-7 -7 L7 7 M7 -7 L-7 7', Square: 'M-7.5 -7.5 H7.5 V7.5 H-7.5 Z' };
+const MIRROR = 'translate(1000 0) scale(-1 1)';
+// id: [x, y, значок, форма, сторона подписи, y подписи]. Форма: радиус, [ширина, высота, скругление] или { d, t }.
 const SPOTS = {
-  L2: [335, 62, 'L2', [76, 40, 12], 'l', 40], L1: [335, 104, 'L1', [76, 24, 10], 'l', 98],
-  Create: [388, 176, '', [14, 34, 7], 'l', 156], Up: [325, 208, '▲', [28, 32, 6], 'l', 214],
-  Left: [293, 240, '◀', [32, 28, 6], 'l', 272], Right: [357, 240, '▶', [32, 28, 6], 'l', 330],
-  Down: [325, 272, '▼', [28, 32, 6], 'l', 388], L3: [420, 345, 'L3', 36, 'l', 446],
-  R2: [665, 62, 'R2', [76, 40, 12], 'r', 40], R1: [665, 104, 'R1', [76, 24, 10], 'r', 98],
-  Options: [612, 176, '', [14, 34, 7], 'r', 156], Triangle: [675, 203, '△', 17, 'r', 214],
-  Circle: [712, 240, '○', 17, 'r', 272], Square: [638, 240, '□', 17, 'r', 330],
-  Cross: [675, 277, '✕', 17, 'r', 388], R3: [580, 345, 'R3', 36, 'r', 446],
-  PS: [500, 330, 'PS', 15, 'b', 380], Mic: [500, 368, '', [34, 12, 6], 'b', 620],
+  L2: [318, 55, 'L2', { d: L2 }, 'l', 40], L1: [318, 92, '', { d: L1 }, 'l', 98],
+  Create: [386, 136, '', { d: 'M-5 -13 A5 5 0 0 1 5 -13 V13 A5 5 0 0 1 -5 13 Z', t: 'translate(386 136) rotate(-6)' }, 'l', 156],
+  Up: [314, 185, '▲', { d: DPAD, t: 'translate(314 222)' }, 'l', 214], Left: [277, 222, '◀', { d: DPAD, t: 'translate(314 222) rotate(-90)' }, 'l', 272],
+  Down: [314, 259, '▼', { d: DPAD, t: 'translate(314 222) rotate(180)' }, 'l', 330], Right: [351, 222, '▶', { d: DPAD, t: 'translate(314 222) rotate(90)' }, 'l', 388],
+  L3: [412, 302, 'L3', 41, 'l', 446],
+  R2: [682, 55, 'R2', { d: L2, t: MIRROR }, 'r', 40], R1: [682, 92, '', { d: L1, t: MIRROR }, 'r', 98],
+  Options: [614, 136, '', { d: 'M-5 -13 A5 5 0 0 1 5 -13 V13 A5 5 0 0 1 -5 13 Z', t: 'translate(614 136) rotate(6)' }, 'r', 156],
+  Triangle: [686, 185, FACE.Triangle, 20, 'r', 214], Circle: [723, 222, FACE.Circle, 20, 'r', 272],
+  Cross: [686, 259, FACE.Cross, 20, 'r', 330], Square: [649, 222, FACE.Square, 20, 'r', 388],
+  R3: [588, 302, 'R3', 41, 'r', 446],
+  PS: [500, 296, 'PS', 15, 'b', 380], Mic: [500, 330, '', [30, 10, 5], 'b', 620],
 };
+const ON_DECK = ['L3', 'R3', 'PS', 'Mic'];
 const GESTURES = {
   TouchLeft: [290, 248, 'Клик'], TouchRight: [710, 248, 'Клик'], SwipeUp: [500, 62, '▲'], SwipeDown: [500, 238, '▼'],
   SwipeLeft: [425, 150, '◀'], SwipeRight: [575, 150, '▶'], Shake: [905, 150, '↔'],
@@ -443,7 +464,7 @@ const spots = new Map();
 let selected = null, chosen = null, targets = { pad: [], keys: [] };
 
 function addSpot(parent, id, draw) {
-  const g = svg('g', { class: 'ctl', tabindex: 0, role: 'button' });
+  const g = svg('g', { class: 'ctl ' + (ON_DECK.includes(id) ? 'dk' : 'sh'), tabindex: 0, role: 'button' });
   const sub = draw(g);
   const pick = () => { selected = id; drawControls(); editControl(); };
   g.onclick = pick;
@@ -452,30 +473,49 @@ function addSpot(parent, id, draw) {
   spots.set(id, { g, sub });
 }
 function shape(x, y, s) {
+  if (s.d) return svg('path', { class: 'shape', d: s.d, transform: s.t || '' });
   return Array.isArray(s) ? svg('rect', { class: 'shape', x: x - s[0] / 2, y: y - s[1] / 2, width: s[0], height: s[1], rx: s[2] })
     : svg('circle', { class: 'shape', cx: x, cy: y, r: s });
 }
+const glyphOf = (x, y, g) => /^M[-\d]/.test(g) ? svg('path', { class: 'glyph', d: g, transform: `translate(${x} ${y})` })
+  : svg('text', { class: 'glyph', x, y, style: /[▲▼◀▶]/.test(g) ? 'font-size:10px' : '' }, g);
+function gradient(id, from, to) {
+  const g = svg('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 });
+  g.append(svg('stop', { offset: 0, 'stop-color': from }), svg('stop', { offset: 1, 'stop-color': to }));
+  return g;
+}
 function buildMap() {
-  const m = $('cmap'), wires = svg('g');
-  m.append(svg('path', { class: 'outline', d: 'M330 130 C298 132 280 152 268 192 L224 405 C212 470 248 512 290 496 C330 480 350 425 385 402 L615 402 C650 425 670 480 710 496 C752 512 788 470 776 405 L732 192 C720 152 702 132 670 130 Z' }),
-    svg('rect', { class: 'outline', x: 408, y: 130, width: 184, height: 128, rx: 14 }),
-    svg('text', { x: 500, y: 200, class: 'sub', 'text-anchor': 'middle' }, 'жесты ниже'), wires);
+  const m = $('cmap'), wires = svg('g'), defs = svg('defs'), holes = svg('g', { fill: '#9aa1ad' });
+  defs.append(gradient('shell', '#fbfcfd', '#d3d8e0'), gradient('touch', '#ffffff', '#eceff3'));
+  // Корпус: плечи, расходящиеся рукоятки, между ними чёрная вставка со стиками.
+  const half = 'M500 100 L352 98 C300 98 268 108 254 134 C228 188 206 300 203 384 C201 440 218 476 248 477 C278 478 294 446 311 410 C326 379 344 364 376 362 L500 362 Z';
+  const deck = 'M500 104 L404 104 L412 188 C408 216 384 232 368 258 C346 294 350 338 380 363 L500 363 Z';
+  const strip = 'M401 112 L408 180 C409 190 406 198 400 206';
+  for (const t of ['', MIRROR]) m.append(svg('path', { d: half, fill: 'url(#shell)', transform: t }));
+  for (const t of ['', MIRROR]) m.append(svg('path', { class: 'deck', d: deck, transform: t }));
+  for (const t of ['', MIRROR]) m.append(svg('path', { class: 'shell', fill: 'none', d: half.replace(' Z', ''), transform: t }), svg('path', { class: 'led-strip', d: strip, transform: t }));
+  m.prepend(defs);
+  m.append(svg('path', { class: 'shell', fill: 'url(#touch)', d: 'M416 101 H584 Q596 101 595 113 L587 188 Q585 204 569 204 H431 Q415 204 413 188 L405 113 Q404 101 416 101 Z' }),
+    svg('text', { x: 500, y: 158, 'text-anchor': 'middle', style: 'fill:#5b6270;font-size:15px' }, 'жесты ниже'), holes, wires);
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 9 - row * 2; i++) holes.append(svg('circle', { cx: 500 + (i - (8 - row * 2) / 2) * 9, cy: 224 + row * 9, r: 1.7 }));
   for (const [id, [x, y, glyph, s, side, ly]] of Object.entries(SPOTS)) {
-    const bottom = side === 'b', lx = bottom ? ly : side === 'l' ? 8 : 800, ty = bottom ? 515 : ly;
-    const end = bottom ? [ly, 496] : [side === 'l' ? 205 : 792, ly];
+    const bottom = side === 'b', lx = bottom ? ly : side === 'l' ? 8 : 812, ty = bottom ? 515 : ly;
+    const end = bottom ? [ly, 496] : [side === 'l' ? 196 : 804, ly];
     const mid = bottom ? [ly, 440] : [side === 'l' ? 232 : 768, ly];
     wires.append(svg('path', { class: 'wire', d: `M${end} L${mid} L${x} ${y}` }));
     addSpot(m, id, g => {
       const anchor = bottom ? 'middle' : 'start';
       const sub = svg('text', { class: 'sub', x: lx, y: ty + 20, 'text-anchor': anchor });
       g.append(svg('rect', { class: 'hit', x: bottom ? lx - 95 : lx - 6, y: ty - 20, width: 200, height: 48 }), shape(x, y, s),
-        svg('text', { class: 'glyph', x, y }, glyph), svg('text', { x: lx, y: ty, 'text-anchor': anchor }, NAMES[id].split(' (')[0]), sub);
+        glyphOf(x, y, glyph), svg('text', { x: lx, y: ty, 'text-anchor': anchor }, NAMES[id].split(' (')[0]), sub);
+      if (s === 41) g.append(svg('circle', { class: 'rim', cx: x, cy: y, r: 30 }));
       return sub;
     });
   }
-  const p = $('gmap');
-  p.append(svg('rect', { class: 'outline', x: 190, y: 12, width: 620, height: 276, rx: 26 }), svg('path', { class: 'wire', d: 'M500 100 V200', 'stroke-dasharray': '4 6' }));
-  for (const [id, [x, y, glyph]] of Object.entries(GESTURES)) addSpot(p, id, g => {
+  const p = svg('g', { class: 'pad sh' });
+  $('gmap').append(p);
+  p.append(svg('path', { class: 'shell', fill: 'url(#touch)', d: 'M210 10 H790 Q814 10 812 34 L797 260 Q795 290 765 290 H235 Q205 290 203 260 L188 34 Q186 10 210 10 Z' }), svg('path', { class: 'wire', d: 'M500 100 V200', 'stroke-dasharray': '4 6' }));
+  for (const [id, [x, y, glyph]] of Object.entries(GESTURES)) addSpot(id === 'Shake' ? $('gmap') : p, id, g => {
     const up = id.startsWith('Swipe'), wide = !up;
     // Подпись рядом со значком: у левого свайпа слева, у остальных справа.
     const left = id === 'SwipeLeft', tx = wide ? x : left ? x - 32 : x + 32, anchor = wide ? 'middle' : left ? 'end' : 'start';
@@ -541,6 +581,12 @@ function refreshControls(active) {
   refreshControls.rev = profileRev;
 }
 
+// Тусклый диод глазами виден ярко, а на экране тёмный цвет пропал бы на чёрной вставке.
+function glow(hex) {
+  const c = hex.match(/[0-9a-f]{2}/gi).map(x => parseInt(x, 16)), max = Math.max(...c);
+  return max ? `rgb(${c.map(v => Math.round(40 + v / max * Math.max(max, 200) * .84))})` : '#3a3f48';
+}
+
 let activeKey = null, hapticNote;
 function render(s, l2, r2) {
   $('status').textContent = s.status;
@@ -552,6 +598,7 @@ function render(s, l2, r2) {
   $('mr').style.width = (hd ? s.haptics.right : s.output.right / 255) * 100 + '%';
   $('mode').textContent = hd ? 'Режим: моторы слушают аудиоканалы 3-4' : 'Режим: обычная вибрация';
   $('light').style.background = s.output.light;
+  $('cmap').style.setProperty('--led', glow(s.output.light));
   [...$('leds').children].forEach((d, i) => d.classList.toggle('on', !!(s.output.player >> i & 1)));
   hapticNote.textContent = s.haptics.ok ? NOTES['Точная хаптика']
     : `Недоступна: ${s.haptics.status}. Включить: Win+R, mmsys.cpl, вкладка «Воспроизведение», правой кнопкой по списку, «Показать отключённые устройства», включить DualSense. В динамик программа звук не шлёт.`;
