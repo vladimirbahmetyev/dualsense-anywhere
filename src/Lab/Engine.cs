@@ -66,6 +66,8 @@ public sealed class Run(EffectDef def, string side)
     public HashSet<string> Uses = [];
     public Action Step = () => { };
     public HapticVoice? Voice;
+    /// <summary>Почему эффект сработал в последний раз, для истории вибраций.</summary>
+    public volatile string Why = "";
     /// <summary>Выполняется после шагов всех эффектов: короткий отклик поверх того, что уже на курках.</summary>
     public Action? Late;
     /// <summary>Звук игры. Вне программы, например в тестах, тишина.</summary>
@@ -300,7 +302,7 @@ public sealed class Engine : IDisposable
         if (f.MotorLeft != left || f.MotorRight != right) Felt.Add(r.Def.Id, "", Math.Max(f.MotorLeft, f.MotorRight));
         if (!ReferenceEquals(f.L2, l2)) Felt.Add(r.Def.Id, "L2", FeltLog.Buzz(f.L2, r.In.L2));
         if (!ReferenceEquals(f.R2, r2)) Felt.Add(r.Def.Id, "R2", FeltLog.Buzz(f.R2, r.In.R2));
-        if (r.Voice != null) Felt.Add(r.Def.Id, "", r.Voice.TakePeak());
+        if (r.Voice != null) Felt.Add(r.Def.Id, "", r.Voice.TakePeak(), r.Why);
     }
 
     public void Dispose()

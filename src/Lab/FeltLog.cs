@@ -2,8 +2,8 @@ using DualSense;
 
 namespace Lab;
 
-/// <summary>Одна вибрация в истории. Peak наибольшая сила 0-1, Seconds сколько длилась, Now ещё идёт.</summary>
-public sealed record FeltEvent(int Seq, string At, string Id, string Side, float Peak, double Seconds, bool Now);
+/// <summary>Одна вибрация в истории. Peak наибольшая сила 0-1, Seconds сколько длилась, Now ещё идёт, Why причина, если эффект её знает.</summary>
+public sealed record FeltEvent(int Seq, string At, string Id, string Side, float Peak, double Seconds, bool Now, string Why);
 
 /// <summary>
 /// Помнит, какой эффект и когда заставлял геймпад вибрировать. Нужен, чтобы найти лишнюю вибрацию среди остальных.
@@ -17,7 +17,7 @@ public sealed class FeltLog
 
     private sealed class Entry
     {
-        public int Seq; public string At = "", Id = "", Side = ""; public float Peak; public double From, Until;
+        public int Seq; public string At = "", Id = "", Side = "", Why = ""; public float Peak; public double From, Until;
     }
 
     private readonly object _lock = new();
@@ -38,7 +38,7 @@ public sealed class FeltLog
         }
     }
 
-    public void Add(string id, string side, float level)
+    public void Add(string id, string side, float level, string why = "")
     {
         if (!(level >= Least)) return;
         level = Math.Min(level, 1);
@@ -52,7 +52,7 @@ public sealed class FeltLog
                 _entries.Add(e = new() { Seq = ++_seq, At = DateTime.Now.ToString("HH:mm:ss"), Id = id, Side = side, From = _now });
                 if (_entries.Count > Keep) _entries.RemoveAt(0);
             }
-            e.Peak = Math.Max(e.Peak, level);
+            if (level > e.Peak) (e.Peak, e.Why) = (level, why);
             e.Until = _now;
         }
     }
@@ -66,7 +66,7 @@ public sealed class FeltLog
     public FeltEvent[] Events()
     {
         lock (_lock)
-            return _entries.Select(e => new FeltEvent(e.Seq, e.At, e.Id, e.Side, MathF.Round(e.Peak, 2), Math.Round(e.Until - e.From, 1), _now - e.Until <= Pause))
+            return _entries.Select(e => new FeltEvent(e.Seq, e.At, e.Id, e.Side, MathF.Round(e.Peak, 2), Math.Round(e.Until - e.From, 1), _now - e.Until <= Pause, e.Why))
                 .Reverse().ToArray();
     }
 

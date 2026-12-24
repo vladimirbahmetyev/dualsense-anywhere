@@ -420,11 +420,13 @@ public sealed class SoundTests : IDisposable
     {
         using var m = new SoundMonitor(connect: false);
         var def = Catalog.Find(id)!;
-        var run = new Run(def, "R2") { Sound = m, In = input };
+        var run = new Run(def, "R2") { Sound = m };
         run.Set(values ?? []);
         run.Step = def.Start(run);
         float[] l = new float[4800], r = new float[4800];
         run.Voice!.Render(new float[48000], new float[48000]);
+        run.In = input;
+        run.Voice.Render(new float[480], new float[480]);
         sound(m);
         run.Voice.Render(l, r);
         return l.Concat(r).Max(Math.Abs);
@@ -440,6 +442,30 @@ public sealed class SoundTests : IDisposable
         Assert.Equal(0, Answer("sound-hits", new(), Clang));
         Assert.Equal(0, Answer("sound-hits", attack, m => { m.GameHit(); Clang(m); })); // уже отыгран по вибрации
         Assert.Equal(0, Answer("sound-hits", attack, m => m.Signal.LastOnset = new(1, 0.2f, 0.8f, 0, new float[Equalizer.Count])));
+    }
+
+    [Fact]
+    public void Talking_and_looking_around_is_not_a_fight()
+    {
+        var f = new FightSense();
+        void Wait(float seconds, InputState i, float rumble = 0) { for (float t = 0; t < seconds; t += 0.01f) f.Next(i, rumble, 0.01f); }
+        InputState free = new(), square = new() { Buttons = PadButtons.Square }, look = new() { L2 = 1 }, block = new() { Buttons = PadButtons.L1 };
+        Wait(0.1f, square);
+        Assert.True(f.Expects(0.2f));
+        Assert.False(f.Expects(0.9f)); // заговорил с персонажем
+        Wait(1, free);
+        Assert.False(f.Expects(0));
+        Wait(3, look); // держит L2 и осматривается
+        Assert.False(f.Expects(0));
+        Wait(3, block);
+        Assert.True(f.Expects(0));
+        Wait(5, free);
+        for (int n = 0; n < 3; n++) { Wait(0.1f, square); Wait(0.4f, free); }
+        Wait(1.5f, free);
+        Assert.True(f.Expects(0)); // бой
+        Wait(0.1f, free, 0.5f);
+        Wait(2, free);
+        Assert.True(f.Expects(0.9f)); // крики в бою не мешают
     }
 
     [Fact]

@@ -40,13 +40,13 @@ public class HapticsTests
         void At(double t, string id, float level) { log.Tick(t); log.Add(id, "", level); }
         for (double t = 1; t < 3.1; t += 0.4) At(t, "steps", 0.3f); // шаги подряд
         At(3.2, "rain", 0.005f); // не почувствовать
-        At(3.3, "hit", 0.9f);
+        log.Tick(3.3); log.Add("hit", "", 0.9f, "L1");
         At(6, "steps", 0.2f);
         var e = log.Events();
         Assert.Equal(["steps", "hit", "steps"], e.Select(x => x.Id));
         Assert.Equal([true, false, false], e.Select(x => x.Now));
         Assert.Equal((0.3f, 2.0), (e[2].Peak, e[2].Seconds));
-        Assert.Equal((0.9f, 0.0), (e[1].Peak, e[1].Seconds));
+        Assert.Equal((0.9f, 0.0, "L1"), (e[1].Peak, e[1].Seconds, e[1].Why));
     }
 
     [Fact]

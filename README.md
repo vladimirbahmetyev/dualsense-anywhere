@@ -75,7 +75,7 @@ The other tabs:
 | **Библиотека эффектов** (effect library) | What the controller can do: trigger modes and presets, rumble, four-point localized vibration, precise haptics, scenes. Over 50 effects to turn on and tune |
 | **Свет** (lights) | The light bar and player LEDs |
 | **Телефон** (phone) | Opens the panel on a phone in the same home network |
-| **Что вибрирует** (what vibrates) | A live bar for every active effect and a history of the last 40 vibrations: when, which effect, how strong, how long. Helps to find the one that fires for no reason |
+| **Что вибрирует** (what vibrates) | A live bar for every active effect and a history of the last 40 vibrations: when, which effect, how strong, how long and, for hits, why. Helps to find the one that fires for no reason |
 
 The right column shows the live state: force per trigger zone, finger position, motors, lights and
 the exact bytes sent to the controller.
@@ -107,7 +107,7 @@ first two rows pass everything through:
 | **Звук в обычную вибрацию** | The same on the regular motors |
 | **Шаги** (steps) | Footsteps under music and speech: short knocks in the center of the stereo image, in a steady rhythm, while the left stick is held. They land in the left and right palm in turn. Once the rhythm is known, the knock comes slightly ahead, so it does not lag behind the sound. Silent while the drops of **Дождь в игре** fall, unless **Под дождём** (in the rain) says otherwise |
 | **Копыта** (hooves) | A gallop: knocks in uneven pairs that repeat about every 0.6 s. Takes a few seconds to catch, less after the mount button (Triangle by default), then **Шаги** goes silent |
-| **Удары** (hits) | Sharp loud sounds right after an attack or block button or rumble from the game: weapon hits, clangs, parries. A knock and a ring that fades with the sound |
+| **Удары** (hits) | Sharp loud sounds right after an attack or block button or rumble from the game: weapon hits, clangs, parries. A single press waits for under a second, a series of presses longer; speech without rumble is ignored. A knock and a ring that fades with the sound |
 | **Дождь в игре** (rain in the game) | A steady hiss at 7–14 kHz turns on small drops and turns them off a couple of seconds after the rain ends. A waterfall or strong wind can pass for rain |
 | **Узнавать звуки** | Only sounds you taught it |
 | **Звук и кнопки вместе** | Taught sounds, but only right after their button, for example a clang after R2 |

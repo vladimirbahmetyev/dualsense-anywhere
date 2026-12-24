@@ -980,7 +980,7 @@ function renderFelt(s) {
   feltKey = key;
   $('flog').tBodies[0].replaceChildren(...(log.length ? log.map(e => {
     const tr = el('tr', e.now ? 'now' : ''), name = el('td');
-    name.append(feltLink(e.id, e.side));
+    name.append(feltLink(e.id, e.side)); if (e.why) name.append(el('div', 'small', e.why));
     const long = e.now ? 'идёт' : e.seconds < 0.15 ? 'один толчок' : e.seconds.toLocaleString('ru') + ' с';
     tr.append(el('td', '', e.at), name, el('td', '', Math.max(1, Math.round(e.peak * 100)) + ' %'), el('td', '', long)); return tr;
   }) : [(() => { const tr = el('tr'), td = el('td', 'small', 'Пока ничего не вибрировало.'); td.colSpan = 4; tr.append(td); return tr; })()]));
