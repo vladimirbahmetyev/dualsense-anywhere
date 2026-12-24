@@ -18,6 +18,49 @@ public class MapperTests
     private static InputState Press(PadButtons b) => new() { Buttons = b };
     private static InputState Touch(float x, float y, PadButtons b = 0) => new() { Buttons = b, Touching = true, TouchX = x, TouchY = y };
 
+    private static (Mapper Mapper, List<string> Sent) Media(string from, string to)
+    {
+        var sent = new List<string>();
+        var m = new Mapper(sent.Add);
+        m.Configure(new Dictionary<string, Control> { [from] = new("", to) }, NoGame, keys: false);
+        return (m, sent);
+    }
+
+    [Fact]
+    public void Media_command_fires_once_per_press_in_safe_mode_and_hides_the_button()
+    {
+        var (m, sent) = Media("Create", "Media.PlayPause");
+        for (double t = 0; t < 2; t += 0.004) Assert.Equal((PadButtons)0, m.Process(Press(PadButtons.Create), t).Buttons);
+        Assert.Equal(["PlayPause"], sent);
+        m.Process(new(), 2.1);
+        m.Process(Press(PadButtons.Create), 2.2);
+        Assert.Equal(2, sent.Count);
+    }
+
+    [Fact]
+    public void Volume_repeats_while_held_and_stops_after_release()
+    {
+        var (m, sent) = Media("Create", "Media.VolumeUp");
+        m.Process(Press(PadButtons.Create), 0);
+        m.Process(Press(PadButtons.Create), 0.3);
+        Assert.Equal(2, sent.Count);
+        m.Process(Press(PadButtons.Create), 0.41);
+        Assert.Equal(3, sent.Count);
+        m.Process(new(), 0.6);
+        m.Process(new(), 2);
+        Assert.Equal(3, sent.Count);
+    }
+
+    [Fact]
+    public void Swipe_sends_one_media_command()
+    {
+        var (m, sent) = Media("SwipeRight", "Media.NextTrack");
+        m.Process(Touch(0.2f, 0.5f), 0);
+        m.Process(Touch(0.6f, 0.5f), 0.1);
+        for (double t = 0.11; t < 1; t += 0.01) m.Process(new(), t);
+        Assert.Equal(["NextTrack"], sent);
+    }
+
     [Fact]
     public void Buttons_can_be_swapped()
     {
@@ -87,6 +130,8 @@ public class MapperTests
     {
         Assert.True(Mapper.CanMap("Mic", "Key.F5"));
         Assert.False(Mapper.CanMap("Mic", "Key.Nope"));
+        Assert.All(Mapper.MediaTargets, t => Assert.True(Mapper.CanMap("SwipeUp", t)));
+        Assert.False(Mapper.CanMap("Mic", "Media.Nope"));
         Assert.False(Mapper.CanMap("L2", "Pad.Cross"));
         Assert.All(Mapper.PadTargets, t => Assert.True(Enum.TryParse<PadButtons>(t[4..], out _)));
     }

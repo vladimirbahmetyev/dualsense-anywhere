@@ -9,9 +9,10 @@ public sealed record Control(string Label = "", string Target = "");
 
 /// <summary>
 /// Переназначает кнопки и жесты перед отправкой в виртуальный геймпад.
-/// Цель это "Pad.Cross" (кнопка геймпада) или "Key.E" (клавиша). Одно нажатие = одно нажатие, без макросов.
+/// Цель это "Pad.Cross" (кнопка геймпада), "Media.Mute" (команда Windows) или "Key.E" (клавиша). Одно нажатие = одно нажатие, без макросов.
 /// </summary>
-public sealed class Mapper : IDisposable
+/// <param name="media">Куда уходят команды мультимедиа, для тестов.</param>
+public sealed class Mapper(Action<string>? media = null) : IDisposable
 {
     private static readonly PadButtons[] Buttons =
     [
@@ -27,16 +28,20 @@ public sealed class Mapper : IDisposable
     private static readonly Dictionary<string, ushort> Keys = MakeKeys();
     public static IEnumerable<string> KeyTargets => Keys.Keys.Select(k => "Key." + k);
 
+    public static IEnumerable<string> MediaTargets => MediaCommands.Names.Select(n => "Media." + n);
+
     public static bool IsKey(string target) => target.StartsWith("Key.");
     public static bool IsControl(string id) => Gestures.Contains(id) || Buttons.Any(b => b.ToString() == id) || id is "L2" or "R2";
     /// <summary>L2 и R2 можно подписать, но не переназначить: их ход нужен эффектам курков.</summary>
     public static bool CanMap(string id, string target) =>
-        target == "" || id is not ("L2" or "R2") && (PadTargets.Contains(target) || KeyTargets.Contains(target));
+        target == "" || id is not ("L2" or "R2") && (PadTargets.Contains(target) || MediaTargets.Contains(target) || KeyTargets.Contains(target));
 
     private readonly object _lock = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dictionary<string, double> _pulse = [];    // жест → до какого момента он «нажат»
     private readonly Dictionary<string, double> _shown = [];    // жест → до какого момента подсвечен в панели
+    private readonly Action<string> _media = media ?? MediaCommands.Send;
+    private readonly Dictionary<string, double> _held = [];     // кнопка с командой мультимедиа → когда повторить
     private readonly HashSet<ushort> _down = [], _ignored = [];
     private Dictionary<string, string> _map = [];
     private string _process = "";
@@ -57,6 +62,7 @@ public sealed class Mapper : IDisposable
         {
             SetKeys([]);
             _pulse.Clear();
+            _held.Clear();
             _map = controls.Where(c => c.Value.Target != "" && (keys || !IsKey(c.Value.Target))).ToDictionary(c => c.Key, c => c.Value.Target);
             _process = process;
         }
@@ -71,6 +77,7 @@ public sealed class Mapper : IDisposable
         {
             SetKeys([]);
             _pulse.Clear();
+            _held.Clear();
             _click = null;
             _touching = false;
             Active = [];
@@ -107,8 +114,9 @@ public sealed class Mapper : IDisposable
         var keys = new HashSet<ushort>();
         foreach (var (source, target) in _map)
         {
-            if (!active.Contains(source)) continue;
-            if (IsKey(target)) { if (Keys.TryGetValue(target[4..], out var vk)) keys.Add(vk); }
+            if (!active.Contains(source)) { _held.Remove(source); continue; }
+            if (target.StartsWith("Media.")) Media(source, target[6..], now);
+            else if (IsKey(target)) { if (Keys.TryGetValue(target[4..], out var vk)) keys.Add(vk); }
             else if (Enum.TryParse<PadButtons>(target[4..], out var bit))
             {
                 buttons |= bit;
@@ -118,6 +126,16 @@ public sealed class Mapper : IDisposable
         }
         SetKeys(keys);
         return i with { Buttons = buttons, L2 = l2, R2 = r2 };
+    }
+
+    private void Media(string source, string command, double now)
+    {
+        bool first = !_held.TryGetValue(source, out double next);
+        if (!first && (now < next || !MediaCommands.Repeats(command))) return;
+        _held[source] = now + (first ? 0.4 : 0.1);
+        _media(command);
+        // Один шаг Windows это 2%: от короткого жеста его почти не слышно.
+        if (first && MediaCommands.Repeats(command)) _media(command);
     }
 
     private void Fire(string gesture, double now)
