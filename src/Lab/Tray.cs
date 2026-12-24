@@ -3,11 +3,11 @@ using System.Windows.Forms;
 
 namespace Lab;
 
-/// <summary>Значок в трее и его меню.</summary>
+/// <summary>Значок в трее.</summary>
 public sealed class Tray : ApplicationContext
 {
     private readonly NotifyIcon _icon;
-    private readonly ContextMenuStrip _menu = new();
+    private readonly TrayMenu _menu;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
     private readonly Engine _engine;
     private readonly ProfileManager _profiles;
@@ -16,7 +16,7 @@ public sealed class Tray : ApplicationContext
     {
         _engine = engine;
         _profiles = profiles;
-        _menu.Opening += (_, e) => { Fill(); e.Cancel = false; };
+        _menu = new TrayMenu(engine, profiles, Show, ExitThread);
         _icon = new NotifyIcon
         {
             Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application,
@@ -35,31 +35,6 @@ public sealed class Tray : ApplicationContext
         return text.Length > 127 ? text[..127] : text; // ограничение Windows
     }
 
-    private void Fill()
-    {
-        _menu.Items.Clear();
-        _menu.Items.Add(new ToolStripMenuItem("Открыть панель", null, (_, _) => AppInfo.OpenPanel()) { Font = new Font(_menu.Font, FontStyle.Bold) });
-        _menu.Items.Add(new ToolStripMenuItem(_engine.Device.Status) { Enabled = false });
-        _menu.Items.Add(new ToolStripSeparator());
-
-        var list = new ToolStripMenuItem("Профиль");
-        void Add(string name, string? id) => list.DropDownItems.Add(new ToolStripMenuItem(name.Replace("&", "&&"), null, (_, _) => Show(_profiles.Activate(id))) { Checked = _profiles.ActiveId == id });
-        Add("Без профиля", null);
-        foreach (var p in _profiles.Items) Add(p.Name, p.Id);
-        _menu.Items.Add(list);
-        _menu.Items.Add("Выключить эффекты", null, (_, _) => _engine.Stop());
-        _menu.Items.Add(new ToolStripSeparator());
-
-        if (Installer.IsInstalledCopy)
-        {
-            bool auto = Installer.AutoStart;
-            _menu.Items.Add(new ToolStripMenuItem("Запускать вместе с Windows", null, (_, _) => Installer.AutoStart = !auto) { Checked = auto });
-            _menu.Items.Add("Удалить программу…", null, (_, _) => Setup.Relaunch("--uninstall"));
-        }
-        else _menu.Items.Add("Установить…", null, (_, _) => Setup.Relaunch("--install"));
-        _menu.Items.Add("Выход", null, (_, _) => ExitThread());
-    }
-
     private void Show(string? error)
     {
         if (error != null) _icon.ShowBalloonTip(5000, AppInfo.Name, error, ToolTipIcon.Warning);
@@ -70,6 +45,7 @@ public sealed class Tray : ApplicationContext
         _timer.Dispose();
         _icon.Visible = false; // иначе значок висит, пока на него не наведут мышь
         _icon.Dispose();
+        _menu.Dispose();
         base.ExitThreadCore();
     }
 }
