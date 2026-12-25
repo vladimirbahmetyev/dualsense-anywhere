@@ -6,6 +6,7 @@ namespace DualSense;
 public sealed class DualSenseDevice : IDisposable
 {
     private const int Sony = 0x054C;
+    private const string Ready = "Подключён по USB";
     private static readonly int[] Products = [0x0CE6, 0x0DF2]; // DualSense, DualSense Edge
 
     private readonly Thread _reader;
@@ -41,7 +42,7 @@ public sealed class DualSenseDevice : IDisposable
                 stream.ReadTimeout = 1000;
                 Session++;
                 _stream = stream;
-                Status = "Подключён по USB";
+                Status = Ready;
                 while (!_stopping)
                 {
                     try
@@ -97,6 +98,7 @@ public sealed class DualSenseDevice : IDisposable
             try
             {
                 stream.Write(state.ToUsbReport(_outputLength));
+                Status = Ready; // прошлая отправка могла не пройти
                 return true;
             }
             catch (Exception e) when (e is IOException or TimeoutException or ObjectDisposedException)

@@ -61,15 +61,28 @@ public readonly record struct Ds4State(ushort Buttons, byte Special, byte L2, by
     }
 }
 
-/// <summary>Виртуальный геймпад через драйвер ViGEmBus. Отдаёт игре ввод и получает от неё вибрацию.</summary>
-public sealed class VirtualPad : IDisposable
+/// <summary>Созданный виртуальный геймпад. Send бросает исключение, если драйвер его потерял.</summary>
+public interface IPadTarget : IDisposable
 {
-    private readonly object _lock = new();
-    private ViGEmClient? _client;
-    private IXbox360Controller? _xbox;
-    private IDualShock4Controller? _ds4;
+    void Send(InputState input);
+}
 
-    /// <summary>Что сейчас видит игра. Off, если геймпад выключен или не создался.</summary>
+/// <summary>
+/// Виртуальный геймпад. Отдаёт игре ввод и получает от неё вибрацию.
+/// После сна компьютера драйвер теряет геймпад, поэтому пропавший создаётся заново сам.
+/// </summary>
+/// <param name="open">Создаёт геймпад, вибрацию от игры отдаёт во второй аргумент. По умолчанию через драйвер ViGEmBus, свой нужен тестам.</param>
+/// <param name="clock">Время в миллисекундах.</param>
+public sealed class VirtualPad(Func<PadType, Action<byte, byte>, IPadTarget>? open = null, Func<long>? clock = null) : IDisposable
+{
+    private const int RetryMs = 2000;
+    private readonly Func<PadType, Action<byte, byte>, IPadTarget> _open = open ?? ViGEmTarget.Open;
+    private readonly Func<long> _clock = clock ?? (() => Environment.TickCount64);
+    private readonly object _lock = new();
+    private IPadTarget? _target;
+    private long _retryAt;
+
+    /// <summary>Какой геймпад выбран. Не меняется, пока пропавший геймпад создаётся заново. Off, если выключен или не создался.</summary>
     public PadType Type { get; private set; }
     public string Status { get; private set; } = "Выключен";
     /// <summary>Вибрация от игры, 0-255.</summary>
@@ -81,34 +94,14 @@ public sealed class VirtualPad : IDisposable
     {
         lock (_lock)
         {
-            if (type == Type) return true;
+            if (type == Type && (_target != null || type == PadType.Off)) return true;
             Close();
+            Type = PadType.Off;
             Status = "Выключен";
             if (type == PadType.Off) return true;
             try
             {
-                _client = new ViGEmClient();
-                if (type == PadType.Xbox360)
-                {
-                    var pad = _client.CreateXbox360Controller();
-                    pad.AutoSubmitReport = false;
-                    pad.FeedbackReceived += (_, e) => { RumbleLeft = e.LargeMotor; RumbleRight = e.SmallMotor; };
-                    pad.Connect();
-                    _xbox = pad;
-                }
-                else
-                {
-                    var pad = _client.CreateDualShock4Controller();
-                    pad.AutoSubmitReport = false;
-#pragma warning disable CS0618 // событие помечено устаревшим, но для вибрации его достаточно
-                    pad.FeedbackReceived += (_, e) => { RumbleLeft = e.LargeMotor; RumbleRight = e.SmallMotor; };
-#pragma warning restore CS0618
-                    pad.Connect();
-                    _ds4 = pad;
-                }
-                Type = type;
-                Status = "Игры видят " + (type == PadType.Xbox360 ? "Xbox 360" : "DualShock 4");
-                Send(new InputState());
+                Create(type);
                 return true;
             }
             catch (Exception e)
@@ -120,20 +113,83 @@ public sealed class VirtualPad : IDisposable
         }
     }
 
+    private void Create(PadType type)
+    {
+        _target = _open(type, (left, right) => (RumbleLeft, RumbleRight) = (left, right));
+        _target.Send(new InputState());
+        Type = type;
+        Status = "Игры видят " + (type == PadType.Xbox360 ? "Xbox 360" : "DualShock 4");
+    }
+
     public void Submit(InputState input)
     {
         lock (_lock)
         {
-            try { Send(input); }
+            if (Type == PadType.Off || _target is null && _clock() < _retryAt) return;
+            try
+            {
+                if (_target is null) Create(Type);
+                _target!.Send(input);
+            }
             catch (Exception e)
             {
                 Close();
-                Status = "Виртуальный геймпад отключился: " + e.Message;
+                _retryAt = _clock() + RetryMs;
+                Status = "Виртуальный геймпад отключился, подключаю снова: " + e.Message;
             }
         }
     }
 
-    private void Send(InputState input)
+    private void Close()
+    {
+        _target?.Dispose();
+        _target = null;
+        RumbleLeft = RumbleRight = 0;
+    }
+
+    public void Dispose() => Select(PadType.Off);
+}
+
+/// <summary>Геймпад через драйвер ViGEmBus.</summary>
+internal sealed class ViGEmTarget : IPadTarget
+{
+    private readonly ViGEmClient _client = new();
+    private readonly IXbox360Controller? _xbox;
+    private readonly IDualShock4Controller? _ds4;
+
+    public static IPadTarget Open(PadType type, Action<byte, byte> rumble) => new ViGEmTarget(type, rumble);
+
+    private ViGEmTarget(PadType type, Action<byte, byte> rumble)
+    {
+        try
+        {
+            if (type == PadType.Xbox360)
+            {
+                var pad = _client.CreateXbox360Controller();
+                pad.AutoSubmitReport = false;
+                pad.FeedbackReceived += (_, e) => rumble(e.LargeMotor, e.SmallMotor);
+                pad.Connect();
+                _xbox = pad;
+            }
+            else
+            {
+                var pad = _client.CreateDualShock4Controller();
+                pad.AutoSubmitReport = false;
+#pragma warning disable CS0618 // событие помечено устаревшим, но для вибрации его достаточно
+                pad.FeedbackReceived += (_, e) => rumble(e.LargeMotor, e.SmallMotor);
+#pragma warning restore CS0618
+                pad.Connect();
+                _ds4 = pad;
+            }
+        }
+        catch
+        {
+            _client.Dispose();
+            throw;
+        }
+    }
+
+    public void Send(InputState input)
     {
         if (_xbox is { } x)
         {
@@ -162,16 +218,9 @@ public sealed class VirtualPad : IDisposable
         }
     }
 
-    private void Close()
+    public void Dispose()
     {
         try { _xbox?.Disconnect(); _ds4?.Disconnect(); } catch { /* драйвер уже убрал его сам */ }
-        _client?.Dispose();
-        _client = null;
-        _xbox = null;
-        _ds4 = null;
-        Type = PadType.Off;
-        RumbleLeft = RumbleRight = 0;
+        _client.Dispose();
     }
-
-    public void Dispose() => Select(PadType.Off);
 }

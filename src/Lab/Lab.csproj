@@ -9,7 +9,7 @@
     <RootNamespace>Lab</RootNamespace>
     <Product>DualSense Lab</Product>
     <AssemblyTitle>DualSense Lab</AssemblyTitle>
-    <Version>0.5.2</Version>
+    <Version>0.5.3</Version>
     <Company>Vladimir Bakhmetev</Company>
     <Copyright>Copyright (c) 2026 Vladimir Bakhmetev</Copyright>
     <!-- Веб-SDK включает серверную сборку мусора, она занимает сотни мегабайт. Для программы в трее это лишнее. -->
